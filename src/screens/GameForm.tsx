@@ -153,7 +153,9 @@ function GameFormView({ game }: { game: Game | undefined }) {
 
   async function pickImage(file: File | undefined) {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    // iPhone often reports an empty type for photos from the gallery (HEIC):
+    // only reject files that are clearly not images; decoding decides the rest.
+    if (file.type && !file.type.startsWith('image/')) {
       setFormError('Нужен файл с картинкой');
       return;
     }

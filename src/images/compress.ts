@@ -18,7 +18,11 @@ async function decode(file: Blob): Promise<CanvasImageSource & { width: number; 
   try {
     const img = new Image();
     img.src = url;
-    await img.decode();
+    try {
+      await img.decode();
+    } catch {
+      throw new Error('Этот формат картинки не поддерживается, попробуйте скриншот или JPEG');
+    }
     return img;
   } finally {
     URL.revokeObjectURL(url);
