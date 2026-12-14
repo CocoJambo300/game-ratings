@@ -33,6 +33,12 @@ create table public.ratings (
 alter table public.games enable row level security;
 alter table public.ratings enable row level security;
 
+-- Only the Edge Function (service_role) talks to the tables. Granted explicitly,
+-- so it works even when the project does not auto-grant API access to new tables.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.games, public.ratings to service_role;
+grant usage, select on all sequences in schema public to service_role;
+
 -- Private bucket: covers are served through short-lived signed URLs.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('covers', 'covers', false, 2097152, array['image/jpeg', 'image/png', 'image/webp'])
