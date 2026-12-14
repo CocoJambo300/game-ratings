@@ -8,7 +8,8 @@ export default defineConfig({
   base: '/',
   server: { host: true, port: 5173 },
   test: {
-    include: ['src/**/*.test.ts'],
+    // Server tests live outside tgcloud/ so they are never deployed.
+    include: ['src/**/*.test.ts', 'test/**/*.test.js'],
     environment: 'node',
   },
 });

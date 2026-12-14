@@ -1,0 +1,78 @@
+import type { Game, GameInput, RatingInput, Session, UploadedCover } from '../domain/types';
+import { base64ToBlob, blobToBase64 } from './base64';
+import type { DataProvider } from './DataProvider';
+import { AccessDeniedError, DataError } from './errors';
+
+/** No answer from Serverless.call for this long → treat as a network failure. */
+const CALL_TIMEOUT_MS = 30_000;
+
+function toError(err: TgServerlessError): Error {
+  const code = typeof err.parameters?.code === 'string' ? err.parameters.code : undefined;
+  if (err.type === 'UNAUTHORIZED' || code === 'FORBIDDEN') return new AccessDeniedError();
+  if (err.type === 'ENDPOINT_ERROR') return new DataError(err.message, code ?? 'ENDPOINT');
+  if (err.status === 0) return new DataError('Нет связи с сервером. Проверьте интернет и повторите.', 'NETWORK');
+  return new DataError('Ошибка сервера. Попробуйте ещё раз.', err.type || 'SERVER');
+}
+
+/**
+ * Calls a tgcloud endpoint via Telegram.WebApp.Serverless.call. The client
+ * sends Telegram's init data; the platform verifies it before the endpoint runs.
+ */
+function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const serverless = window.Telegram?.WebApp?.Serverless;
+    if (!serverless) {
+      reject(new DataError('Обновите Telegram: эта версия не поддерживает приложение', 'NO_SERVERLESS'));
+      return;
+    }
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      settled = true;
+      reject(new DataError('Сервер не отвечает. Попробуйте ещё раз.', 'TIMEOUT'));
+    }, CALL_TIMEOUT_MS);
+
+    serverless.call(name, input, (err, result) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (err) reject(toError(err));
+      else resolve(result as T);
+    });
+  });
+}
+
+export class ServerlessProvider implements DataProvider {
+  getSession(): Promise<Session> {
+    return call<Session>('me');
+  }
+
+  listGames(): Promise<Game[]> {
+    return call<Game[]>('listGames');
+  }
+
+  createGame(input: GameInput, myRating: RatingInput | null): Promise<Game> {
+    return call<Game>('createGame', { game: input, myRating });
+  }
+
+  updateGame(id: number, input: GameInput): Promise<Game> {
+    return call<Game>('updateGame', { id, game: input });
+  }
+
+  async deleteGame(id: number): Promise<void> {
+    await call('deleteGame', { id });
+  }
+
+  setMyRating(gameId: number, rating: RatingInput): Promise<Game> {
+    return call<Game>('setMyRating', { gameId, rating });
+  }
+
+  async uploadCover(image: Blob): Promise<UploadedCover> {
+    const data = await blobToBase64(image);
+    return call<UploadedCover>('uploadCover', { data, mime: image.type || 'image/jpeg' });
+  }
+
+  async getCoverImage(fileId: string): Promise<Blob> {
+    const res = await call<{ data: string; mime: string }>('getCover', { fileId });
+    return base64ToBlob(res.data, res.mime);
+  }
+}

@@ -19,13 +19,23 @@ Telegram Mini App: общий список пройденных игр двух 
 - Фото: `api.sendPhoto` с `new InputFile(bytes, name, {type})`, скачивание `api.getFileContent(file_id)`.
 - Схема: `tgcloud/schema.js`, применение — `npx tgcloud migrate`; деплой — `npx tgcloud push` (не собирает фронт).
 
+## Сервер (`tgcloud/`)
+- `schema.js` — таблицы `games`, `ratings` (uniqueIndex game_id+user_id, check-ограничения).
+- `lib/config.js` — MEMBERS (id+имя двоих) и COVER_CHANNEL_ID. Пока нули → endpoints отвечают NOT_CONFIGURED.
+- `lib/auth.js` — `requireMember(ctx)`: белый список по `ctx.initData.user.id`, иначе `EndpointError` FORBIDDEN.
+- `lib/validate.js`, `lib/dto.js`, `lib/members.js` — без SDK, покрыты тестами в `test/server/`.
+- `lib/games.js` — запросы; upsert оценки raw SQL `ON CONFLICT (game_id, user_id)`; удаление: сначала оценки, потом игра.
+- Endpoints: `me`, `listGames`, `createGame`, `updateGame`, `deleteGame`, `setMyRating` (этап 3: `uploadCover`, `getCover`).
+- `handlers/message.js` — отвечает в личке Telegram ID пользователя (для настройки).
+- Справка SDK: `docs/tgcloud-sdk.md`, `AGENTS.md` (созданы `tgcloud init`, CLI 0.3.0).
+
 ## Локальный запуск
 `npm install`, `npm run dev` → http://localhost:5173.
 Параметры: `?as=2` — второй пользователь, `?denied=1` — экран «Нет доступа», `?reset=1` — сброс демо-данных.
 
 ## Этапы
 1. ✅ Скаффолдинг, MockProvider, все экраны.
-2. Схема БД + endpoints + белый список + ServerlessProvider.
+2. ✅ Схема БД + endpoints + белый список + ServerlessProvider (код готов; на платформе не проверен — нет бота).
 3. Обложки через служебный канал.
 4. Статистика (расчёт уже есть в `src/domain/stats.ts`, экран готов) — доводка.
 5. Деплой, @BotFather, README.
