@@ -54,6 +54,10 @@ describe('members', () => {
       { id: 111, name: 'Аня' },
       { id: 222, name: 'Боря' },
     ]);
+    expect(parseAllowedUsers('1:%D0%AD%D0%B2%D0%B0,2:Bob')).toEqual([
+      { id: 1, name: 'Эва' },
+      { id: 2, name: 'Bob' },
+    ]);
     for (const bad of [undefined, '', '111:A', '111:A,111:B', '111:A,x:B', '111:A,222:', '1:A,2:B,3:C']) {
       expect(parseAllowedUsers(bad)).toBeNull();
     }
