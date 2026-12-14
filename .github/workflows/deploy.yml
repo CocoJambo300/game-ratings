@@ -55,7 +55,7 @@ jobs:
 
       - name: Apply database migrations
         if: steps.cfg.outputs.ready == 'true'
-        run: supabase db push --password "$SUPABASE_DB_PASSWORD"
+        run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
 
       - name: Set function secrets
         if: steps.cfg.outputs.ready == 'true'
@@ -67,14 +67,14 @@ jobs:
           [ -n "$TELEGRAM_BOT_TOKEN" ] && args+=("TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN")
           [ -n "$ALLOWED_USERS" ] && args+=("ALLOWED_USERS=$ALLOWED_USERS")
           if [ ${#args[@]} -gt 0 ]; then
-            supabase secrets set --project-ref "$PROJECT_REF" "${args[@]}"
+            supabase secrets set --yes "${args[@]}"
           else
             echo "::warning::TELEGRAM_BOT_TOKEN / ALLOWED_USERS are not set"
           fi
 
       - name: Deploy Edge Function
         if: steps.cfg.outputs.ready == 'true'
-        run: supabase functions deploy api --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+        run: supabase functions deploy api --no-verify-jwt --use-api --yes
 
   frontend:
     runs-on: ubuntu-latest
