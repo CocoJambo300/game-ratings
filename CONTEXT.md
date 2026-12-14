@@ -1,5 +1,12 @@
 # CONTEXT — game-ratings
 
+> **2026-12-14: основной бэкенд — Supabase + GitHub Pages** (Telegram Serverless — бета по заявке, доступа нет).
+> Репозиторий: https://github.com/CocoJambo300/game-ratings (публичный). Сайт: https://cocojambo300.github.io/game-ratings/.
+> Бот: @ratings_GE_bot, кнопка меню «Игры» → сайт. Деплой: `.github/workflows/deploy.yml` (секреты и шаги — в README).
+> Функция `supabase/functions/api`: initData по HMAC (токен бота из секрета), белый список ALLOWED_USERS, service role.
+> Обложки: приватный бакет `covers`, `getCoverUrl` → подписанная ссылка на сутки, кеш в IndexedDB.
+> Разделы ниже про tgcloud — альтернативный бэкенд, оставлен на случай доступа.
+
 Telegram Mini App: общий список пройденных игр двух человек с оценками 1–10.
 Бэкенд, БД и хостинг — Telegram Serverless (`tgcloud`). Запасной план — GitHub Pages + Supabase.
 
