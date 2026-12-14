@@ -39,6 +39,17 @@ const repo = createSupabaseRepo(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  // Keep-alive for the scheduled GitHub workflow: touches the database so the
+  // free project is never paused for inactivity. Returns no data.
+  if (req.method === 'GET') {
+    try {
+      await repo.listGames();
+      return json(200, { ok: true });
+    } catch (e) {
+      console.error(e);
+      return errorResponse(new ApiError('INTERNAL', 'База недоступна'));
+    }
+  }
   if (req.method !== 'POST') return errorResponse(new ApiError('BAD_REQUEST', 'Только POST'));
 
   try {
