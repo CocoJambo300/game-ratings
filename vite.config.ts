@@ -4,12 +4,12 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  // Mini App is served from the host root (https://app<app_id>.tgcloud.ai/).
-  base: '/',
+  // '/' for tgcloud (host root); '/<repo>/' for GitHub Pages — set by the deploy workflow.
+  base: process.env.BASE_PATH || '/',
   server: { host: true, port: 5173 },
   test: {
-    // Server tests live outside tgcloud/ so they are never deployed.
-    include: ['src/**/*.test.ts', 'test/**/*.test.js'],
+    // Server tests live outside tgcloud/ and supabase/ so they are never deployed.
+    include: ['src/**/*.test.ts', 'test/**/*.test.{js,ts}'],
     environment: 'node',
   },
 });

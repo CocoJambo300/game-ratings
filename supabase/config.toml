@@ -1,0 +1,8 @@
+# Minimal Supabase CLI config. The project is linked in CI with
+# `supabase link --project-ref <ref>`; nothing here is secret.
+project_id = "game-ratings"
+
+[functions.api]
+# Callers are authenticated by Telegram init data (checked inside the function),
+# not by a Supabase JWT.
+verify_jwt = false

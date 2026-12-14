@@ -7,6 +7,7 @@ import { GameForm } from './screens/GameForm';
 import { GamesList } from './screens/GamesList';
 import { NoAccess } from './screens/NoAccess';
 import { Stats } from './screens/Stats';
+import { tg } from './telegram/webapp';
 
 function CurrentScreen() {
   const { route } = useRouter();
@@ -29,8 +30,20 @@ function Gate() {
       return <Spinner label="Загружаем игры…" />;
     case 'denied':
       return <NoAccess />;
-    case 'error':
-      return <ErrorView message={load.message} onRetry={reload} />;
+    case 'error': {
+      // Handy while setting up the allow-list: shows who is opening the app.
+      const userId = tg?.initDataUnsafe.user?.id;
+      return (
+        <>
+          <ErrorView message={load.message} onRetry={reload} />
+          {userId !== undefined && (
+            <p className="hint footnote">
+              Ваш Telegram ID: <code>{userId}</code>
+            </p>
+          )}
+        </>
+      );
+    }
     case 'ready':
       return (
         <RouterProvider>

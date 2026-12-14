@@ -1,20 +1,32 @@
-import { inTelegram } from '../telegram/webapp';
+import { inTelegram, tg } from '../telegram/webapp';
 import type { DataProvider } from './DataProvider';
 import { MockProvider } from './MockProvider';
 import { ServerlessProvider } from './ServerlessProvider';
+import { SupabaseProvider } from './SupabaseProvider';
 
 export type { DataProvider } from './DataProvider';
 
 /**
  * Chooses the data provider:
- *  - inside Telegram (init data present) → ServerlessProvider;
- *  - in a plain browser → MockProvider with demo data. URL params:
+ *  - inside Telegram, VITE_API_URL set   → SupabaseProvider (GitHub Pages + Supabase);
+ *  - inside Telegram, served by tgcloud  → ServerlessProvider (Telegram Serverless);
+ *  - in a plain browser                  → MockProvider with demo data. URL params:
  *    ?as=2 — act as the second member, ?denied=1 — "no access" screen,
  *    ?reset=1 — restore the demo data.
- * A future SupabaseProvider (fallback plan) plugs in here and nowhere else.
  */
 export function createProvider(): DataProvider {
-  if (inTelegram) return new ServerlessProvider();
+  const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
+
+  if (inTelegram && tg) {
+    if (apiUrl) {
+      return new SupabaseProvider({
+        apiUrl,
+        initData: tg.initData,
+        anonKey: (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || undefined,
+      });
+    }
+    return new ServerlessProvider();
+  }
 
   const params = new URLSearchParams(window.location.search);
   if (params.get('reset') === '1') MockProvider.reset();

@@ -1,0 +1,170 @@
+// Business logic of every API action. Independent of HTTP and of Supabase, so it
+// is unit-tested with an in-memory Repo.
+
+import { ApiError, rejectInvalid } from './errors.ts';
+import type { Session } from './members.ts';
+import type { GameFields, GameRow, Repo } from './repo.ts';
+import { COVER_MIME, COVER_PATH_RE, LIMITS, parseGameInput, parseId, parseRatingInput, type GameValue } from './validate.ts';
+
+/** JSON shape of a game for the Mini App (src/domain/types.ts → Game). */
+export function gameDto(row: GameRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    platform: row.platform,
+    finishedAt: row.finished_at,
+    status: row.status,
+    hours: row.hours,
+    coverUrl: row.cover_url,
+    coverFileId: row.cover_file_id,
+    coverThumbFileId: row.cover_thumb_file_id,
+    createdBy: row.created_by,
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+    ratings: row.ratings.map((r) => ({
+      userId: r.user_id,
+      score: r.score,
+      comment: r.comment,
+      updatedAt: new Date(r.updated_at).toISOString(),
+    })),
+  };
+}
+
+function toFields(v: GameValue): GameFields {
+  return {
+    title: v.title,
+    platform: v.platform,
+    finished_at: v.finishedAt,
+    status: v.status,
+    hours: v.hours,
+    cover_url: v.coverUrl,
+    cover_file_id: v.coverFileId,
+    cover_thumb_file_id: null,
+  };
+}
+
+function requireId(v: unknown): number {
+  const id = parseId(v);
+  if (id === null) throw new ApiError('VALIDATION', 'Неверный id игры');
+  return id;
+}
+
+async function loadGame(repo: Repo, id: number) {
+  const row = await repo.getGame(id);
+  if (!row) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+  return gameDto(row);
+}
+
+/** Removing an old cover must never fail the user's action. */
+async function removeCoverQuietly(repo: Repo, path: string | null): Promise<void> {
+  if (!path) return;
+  try {
+    await repo.removeCover(path);
+  } catch (e) {
+    console.warn('cover cleanup failed', path, e);
+  }
+}
+
+export function decodeBase64(data: string): Uint8Array {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+type Input = Record<string, unknown>;
+
+export async function handle(
+  action: string,
+  input: Input,
+  session: Session,
+  repo: Repo,
+  newId: () => string = () => crypto.randomUUID(),
+): Promise<unknown> {
+  const me = session.me.id;
+
+  switch (action) {
+    case 'me':
+      return session;
+
+    case 'listGames':
+      return (await repo.listGames()).map(gameDto);
+
+    case 'createGame': {
+      const game = parseGameInput(input.game);
+      rejectInvalid(game.errors);
+      let rating = null;
+      if (input.myRating !== null && input.myRating !== undefined) {
+        rating = parseRatingInput(input.myRating);
+        rejectInvalid(rating.errors);
+      }
+      const id = await repo.insertGame(toFields(game.value), me);
+      if (rating && (rating.value.score !== null || rating.value.comment !== null)) {
+        await repo.upsertRating(id, me, rating.value.score, rating.value.comment);
+      }
+      return loadGame(repo, id);
+    }
+
+    case 'updateGame': {
+      const id = requireId(input.id);
+      const game = parseGameInput(input.game);
+      rejectInvalid(game.errors);
+      const before = await repo.getGame(id);
+      if (!before) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      if (!(await repo.updateGame(id, toFields(game.value))))
+        throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      if (before.cover_file_id && before.cover_file_id !== game.value.coverFileId) {
+        await removeCoverQuietly(repo, before.cover_file_id);
+      }
+      return loadGame(repo, id);
+    }
+
+    case 'deleteGame': {
+      const id = requireId(input.id);
+      const deleted = await repo.deleteGame(id);
+      if (!deleted) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      await removeCoverQuietly(repo, deleted.cover_file_id);
+      return { deleted: true };
+    }
+
+    case 'setMyRating': {
+      // The rating always belongs to the verified caller: the partner's rating can't be edited.
+      const gameId = requireId(input.gameId);
+      const rating = parseRatingInput(input.rating);
+      rejectInvalid(rating.errors);
+      if (!(await repo.getGame(gameId))) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      await repo.upsertRating(gameId, me, rating.value.score, rating.value.comment);
+      return loadGame(repo, gameId);
+    }
+
+    case 'uploadCover': {
+      const mime = typeof input.mime === 'string' ? input.mime : '';
+      const ext = COVER_MIME[mime];
+      if (!ext) throw new ApiError('VALIDATION', 'Поддерживаются только JPEG, PNG и WebP');
+      if (typeof input.data !== 'string' || input.data.length === 0)
+        throw new ApiError('VALIDATION', 'Пустая картинка');
+      // base64 is 4/3 of the size: reject oversized payloads before decoding.
+      if (input.data.length > Math.ceil((LIMITS.coverBytes * 4) / 3) + 4)
+        throw new ApiError('VALIDATION', 'Картинка больше 2 МБ');
+      let bytes: Uint8Array;
+      try {
+        bytes = decodeBase64(input.data);
+      } catch {
+        throw new ApiError('VALIDATION', 'Повреждённая картинка');
+      }
+      const path = `${newId()}.${ext}`;
+      await repo.uploadCover(path, bytes, mime);
+      return { fileId: path, thumbFileId: null };
+    }
+
+    case 'getCoverUrl': {
+      const fileId = input.fileId;
+      if (typeof fileId !== 'string' || !COVER_PATH_RE.test(fileId))
+        throw new ApiError('VALIDATION', 'Неверный идентификатор обложки');
+      return { url: await repo.coverUrl(fileId) };
+    }
+
+    default:
+      throw new ApiError('BAD_REQUEST', `Неизвестное действие: ${action}`);
+  }
+}

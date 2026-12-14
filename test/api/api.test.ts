@@ -1,0 +1,214 @@
+import { createHmac } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../supabase/functions/api/errors.ts';
+import { verifyInitData } from '../../supabase/functions/api/initData.ts';
+import { parseAllowedUsers, sessionFor, type Session } from '../../supabase/functions/api/members.ts';
+import type { GameFields, GameRow, Repo } from '../../supabase/functions/api/repo.ts';
+import { handle } from '../../supabase/functions/api/service.ts';
+
+// ---------- init data: signed independently with node:crypto ----------
+
+const BOT_TOKEN = '123456:TEST-not-a-real-token';
+const NOW = 1_800_000_000;
+
+function sign(fields: Record<string, string>, token = BOT_TOKEN, excludeFromCheck: string[] = []): string {
+  const dataCheck = Object.keys(fields)
+    .filter((k) => !excludeFromCheck.includes(k))
+    .sort()
+    .map((k) => `${k}=${fields[k]}`)
+    .join('\n');
+  const secret = createHmac('sha256', 'WebAppData').update(token).digest();
+  const hash = createHmac('sha256', secret).update(dataCheck).digest('hex');
+  return new URLSearchParams({ ...fields, hash }).toString();
+}
+
+const user = JSON.stringify({ id: 111, first_name: 'Аня' });
+
+describe('verifyInitData', () => {
+  it('accepts correctly signed data', async () => {
+    const data = sign({ auth_date: String(NOW - 60), query_id: 'AAE', user });
+    expect(await verifyInitData(data, BOT_TOKEN, 3600, NOW)).toMatchObject({ id: 111 });
+  });
+
+  it('accepts data where the check string omits `signature`', async () => {
+    const data = sign({ auth_date: String(NOW), signature: 'sig', user }, BOT_TOKEN, ['signature']);
+    expect(await verifyInitData(data, BOT_TOKEN, 3600, NOW)).toMatchObject({ id: 111 });
+  });
+
+  it('rejects a wrong token, tampering, missing hash and stale data', async () => {
+    const good = sign({ auth_date: String(NOW), user });
+    expect(await verifyInitData(good, 'other:token', 3600, NOW)).toBeNull();
+    expect(await verifyInitData(good.replace('111', '222'), BOT_TOKEN, 3600, NOW)).toBeNull();
+    expect(await verifyInitData('auth_date=1&user=%7B%7D', BOT_TOKEN, 3600, NOW)).toBeNull();
+    expect(await verifyInitData('', BOT_TOKEN, 3600, NOW)).toBeNull();
+    const old = sign({ auth_date: String(NOW - 7200), user });
+    expect(await verifyInitData(old, BOT_TOKEN, 3600, NOW)).toBeNull();
+  });
+});
+
+// ---------- allow-list ----------
+
+describe('members', () => {
+  it('parses ALLOWED_USERS', () => {
+    expect(parseAllowedUsers('111:Аня, 222 : Боря')).toEqual([
+      { id: 111, name: 'Аня' },
+      { id: 222, name: 'Боря' },
+    ]);
+    for (const bad of [undefined, '', '111:A', '111:A,111:B', '111:A,x:B', '111:A,222:', '1:A,2:B,3:C']) {
+      expect(parseAllowedUsers(bad)).toBeNull();
+    }
+  });
+
+  it('resolves only members', () => {
+    const m = parseAllowedUsers('111:Аня,222:Боря')!;
+    expect(sessionFor(m, 222)).toEqual({ me: { id: 222, name: 'Боря' }, partner: { id: 111, name: 'Аня' } });
+    expect(sessionFor(m, 333)).toBeNull();
+  });
+});
+
+// ---------- service with an in-memory repo ----------
+
+class MemoryRepo implements Repo {
+  games: GameRow[] = [];
+  covers = new Map<string, Uint8Array>();
+  private nextId = 1;
+
+  async listGames() {
+    return structuredClone(this.games);
+  }
+  async getGame(id: number) {
+    return structuredClone(this.games.find((g) => g.id === id) ?? null);
+  }
+  async insertGame(fields: GameFields, createdBy: number) {
+    const now = new Date().toISOString();
+    const id = this.nextId++;
+    this.games.push({ id, ...fields, created_by: createdBy, created_at: now, updated_at: now, ratings: [] });
+    return id;
+  }
+  async updateGame(id: number, fields: GameFields) {
+    const g = this.games.find((x) => x.id === id);
+    if (!g) return false;
+    Object.assign(g, fields, { updated_at: new Date().toISOString() });
+    return true;
+  }
+  async deleteGame(id: number) {
+    const g = this.games.find((x) => x.id === id);
+    if (!g) return null;
+    this.games = this.games.filter((x) => x.id !== id); // ratings live inside the row: "cascade"
+    return g;
+  }
+  async upsertRating(gameId: number, userId: number, score: number | null, comment: string | null) {
+    const g = this.games.find((x) => x.id === gameId)!;
+    const r = g.ratings.find((x) => x.user_id === userId);
+    const updated_at = new Date().toISOString();
+    if (r) Object.assign(r, { score, comment, updated_at });
+    else g.ratings.push({ game_id: gameId, user_id: userId, score, comment, updated_at });
+  }
+  async uploadCover(path: string, bytes: Uint8Array) {
+    this.covers.set(path, bytes);
+  }
+  async coverUrl(path: string) {
+    return `https://storage.test/${path}?token=x`;
+  }
+  async removeCover(path: string) {
+    this.covers.delete(path);
+  }
+}
+
+const session: Session = { me: { id: 111, name: 'Аня' }, partner: { id: 222, name: 'Боря' } };
+const partnerSession: Session = { me: session.partner, partner: session.me };
+const UUID = '0b6f2b5e-6f0a-4c38-9a55-2f1d2f1c0a11';
+
+const gameInput = {
+  title: ' Hades ',
+  platform: 'PC',
+  finishedAt: '2025-10-05',
+  status: 'completed',
+  hours: 47,
+  coverUrl: null,
+  coverFileId: null,
+  coverThumbFileId: null,
+};
+
+async function expectApiError(p: Promise<unknown>, code: string) {
+  await expect(p).rejects.toBeInstanceOf(ApiError);
+  await expect(p).rejects.toMatchObject({ code });
+}
+
+describe('service', () => {
+  it('creates a game with my rating and lists it', async () => {
+    const repo = new MemoryRepo();
+    const game = (await handle('createGame', { game: gameInput, myRating: { score: 9, comment: 'топ' } }, session, repo)) as {
+      id: number;
+      title: string;
+      createdBy: number;
+      ratings: unknown[];
+    };
+    expect(game.title).toBe('Hades');
+    expect(game.createdBy).toBe(111);
+    expect(game.ratings).toEqual([expect.objectContaining({ userId: 111, score: 9, comment: 'топ' })]);
+    expect(await handle('listGames', {}, session, repo)).toHaveLength(1);
+  });
+
+  it('rejects invalid input', async () => {
+    const repo = new MemoryRepo();
+    await expectApiError(handle('createGame', { game: { ...gameInput, title: '' } }, session, repo), 'VALIDATION');
+    await expectApiError(
+      handle('createGame', { game: gameInput, myRating: { score: 11, comment: null } }, session, repo),
+      'VALIDATION',
+    );
+    expect(repo.games).toHaveLength(0);
+    await expectApiError(handle('nope', {}, session, repo), 'BAD_REQUEST');
+  });
+
+  it('each member edits only their own rating', async () => {
+    const repo = new MemoryRepo();
+    await handle('createGame', { game: gameInput, myRating: { score: 9, comment: null } }, session, repo);
+    const g = (await handle('setMyRating', { gameId: 1, rating: { score: 4, comment: 'скучно' } }, partnerSession, repo)) as {
+      ratings: { userId: number; score: number }[];
+    };
+    expect(g.ratings.find((r) => r.userId === 111)?.score).toBe(9);
+    expect(g.ratings.find((r) => r.userId === 222)?.score).toBe(4);
+    await handle('setMyRating', { gameId: 1, rating: { score: 5, comment: null } }, partnerSession, repo);
+    expect(repo.games[0].ratings).toHaveLength(2);
+    await expectApiError(handle('setMyRating', { gameId: 99, rating: { score: 5 } }, session, repo), 'NOT_FOUND');
+  });
+
+  it('updates and deletes games, cleaning up uploaded covers', async () => {
+    const repo = new MemoryRepo();
+    const uploaded = (await handle('uploadCover', { data: btoa('jpegbytes'), mime: 'image/jpeg' }, session, repo, () => UUID)) as {
+      fileId: string;
+    };
+    expect(uploaded.fileId).toBe(`${UUID}.jpg`);
+    expect(repo.covers.has(uploaded.fileId)).toBe(true);
+
+    await handle('createGame', { game: { ...gameInput, coverFileId: uploaded.fileId } }, session, repo);
+    const url = (await handle('getCoverUrl', { fileId: uploaded.fileId }, session, repo)) as { url: string };
+    expect(url.url).toContain(uploaded.fileId);
+
+    // Switching to a link removes the old uploaded file.
+    await handle('updateGame', { id: 1, game: { ...gameInput, coverUrl: 'https://x.test/c.jpg' } }, partnerSession, repo);
+    expect(repo.covers.size).toBe(0);
+    expect(repo.games[0].cover_url).toBe('https://x.test/c.jpg');
+
+    await handle('deleteGame', { id: 1 }, session, repo);
+    expect(repo.games).toHaveLength(0);
+    await expectApiError(handle('deleteGame', { id: 1 }, session, repo), 'NOT_FOUND');
+    await expectApiError(handle('updateGame', { id: 1, game: gameInput }, session, repo), 'NOT_FOUND');
+  });
+
+  it('validates cover uploads and ids', async () => {
+    const repo = new MemoryRepo();
+    await expectApiError(handle('uploadCover', { data: btoa('x'), mime: 'image/gif' }, session, repo), 'VALIDATION');
+    await expectApiError(handle('uploadCover', { data: '', mime: 'image/jpeg' }, session, repo), 'VALIDATION');
+    await expectApiError(
+      handle('uploadCover', { data: 'A'.repeat(3_000_000), mime: 'image/jpeg' }, session, repo),
+      'VALIDATION',
+    );
+    await expectApiError(handle('getCoverUrl', { fileId: '../secret' }, session, repo), 'VALIDATION');
+    await expectApiError(
+      handle('createGame', { game: { ...gameInput, coverFileId: 'not-a-uuid.jpg' } }, session, repo),
+      'VALIDATION',
+    );
+  });
+});

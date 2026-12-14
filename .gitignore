@@ -4,5 +4,9 @@ dist/
 .tgcloud/
 .env
 .env.*
+# created by local `deno check`; Supabase resolves function deps itself
+deno.lock
+supabase/.temp/
+supabase/.branches/
 *.log
 .DS_Store
