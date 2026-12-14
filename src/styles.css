@@ -478,8 +478,8 @@ input[type='date'].input {
   margin-left: auto;
 }
 
-.status-hundred {
-  color: var(--score-high);
+.status-playing {
+  color: var(--accent);
   font-weight: 600;
 }
 

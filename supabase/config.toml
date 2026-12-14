@@ -6,3 +6,7 @@ project_id = "game-ratings"
 # Callers are authenticated by Telegram init data (checked inside the function),
 # not by a Supabase JWT.
 verify_jwt = false
+
+[functions.bot]
+# Telegram webhook: checked by X-Telegram-Bot-Api-Secret-Token inside the function.
+verify_jwt = false

@@ -11,7 +11,7 @@ export const games = table(
     platform: text('platform').notNull(),
     /** Calendar date 'YYYY-MM-DD', optional. */
     finishedAt: text('finished_at'),
-    /** 'completed' | 'hundred' | 'dropped' */
+    /** 'completed' | 'playing' | 'dropped' */
     status: text('status').notNull(),
     hours: real('hours'),
     /** Cover as an external link… */
@@ -27,7 +27,7 @@ export const games = table(
   },
   (t) => ({
     finishedIdx: index('idx_games_finished_at').on(t.finishedAt),
-    statusCheck: check('chk_games_status', sql`${t.status} IN ('completed', 'hundred', 'dropped')`),
+    statusCheck: check('chk_games_status', sql`${t.status} IN ('completed', 'playing', 'dropped')`),
   }),
 );
 

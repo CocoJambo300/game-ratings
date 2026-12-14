@@ -9,7 +9,7 @@ export const LIMITS = {
   coverBytes: 2 * 1024 * 1024,
 } as const;
 
-export const STATUSES = ['completed', 'hundred', 'dropped'] as const;
+export const STATUSES = ['completed', 'playing', 'dropped'] as const;
 export type GameStatus = (typeof STATUSES)[number];
 
 export const COVER_MIME: Record<string, string> = {

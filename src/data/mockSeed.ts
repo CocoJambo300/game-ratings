@@ -30,7 +30,7 @@ export const SEED_GAMES: SeedGame[] = [
     title: 'Hollow Knight',
     platform: 'Switch',
     finishedAt: '2024-07-03',
-    status: 'hundred',
+    status: 'playing',
     hours: 61,
     scores: [9, 6],
     comments: [null, 'Слишком сложно в конце, но красиво'],

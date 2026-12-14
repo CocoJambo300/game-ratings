@@ -284,13 +284,22 @@ function GameFormView({ game }: { game: Game | undefined }) {
               ariaLabel="Статус"
               options={GAME_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
               value={form.status}
-              onChange={(s) => set('status', s)}
+              onChange={(s) =>
+                setForm((f) => ({
+                  ...f,
+                  status: s,
+                  // A game still in progress has no finish date yet.
+                  finishedAt: s === 'playing' && f.finishedAt === todayIso() ? '' : f.finishedAt,
+                }))
+              }
             />
           </div>
 
           <div className="field-row">
             <label className="field">
-              <span className="field-label">Дата прохождения</span>
+              <span className="field-label">
+                {form.status === 'playing' ? 'Дата (необязательно)' : 'Дата прохождения'}
+              </span>
               <input
                 className="input"
                 type="date"

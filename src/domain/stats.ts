@@ -49,7 +49,7 @@ export function computeStats(games: readonly Game[], session: Session, topSize =
 
   const years = new Map<number | null, number>();
   const platforms = new Map<string, number>();
-  const byStatus: Record<GameStatus, number> = { completed: 0, hundred: 0, dropped: 0 };
+  const byStatus: Record<GameStatus, number> = { completed: 0, playing: 0, dropped: 0 };
   const myScores: number[] = [];
   const partnerScores: number[] = [];
   const ranked: RankedGame[] = [];
