@@ -1,0 +1,31 @@
+# CONTEXT — game-ratings
+
+Telegram Mini App: общий список пройденных игр двух человек с оценками 1–10.
+Бэкенд, БД и хостинг — Telegram Serverless (`tgcloud`). Запасной план — GitHub Pages + Supabase.
+
+## Решения
+- Фронт: Vite + TypeScript + React 19, без UI-китов и роутер-библиотек (свой стековый роутер, `src/app/router.tsx`).
+- Слой данных: интерфейс `DataProvider` (`src/data/DataProvider.ts`). UI знает только его.
+  - `MockProvider` — localStorage, фейковые пользователи (вне Telegram).
+  - `ServerlessProvider` — этап 2. `SupabaseProvider` — запасной вариант, не реализован.
+- Список грузится целиком (`listGames`); сортировка, фильтры и статистика считаются на клиенте (`src/domain/`).
+- Обложки: ссылка (`coverUrl`) или загрузка → бот шлёт фото в служебный приватный канал, в БД хранятся `file_id` большой и маленькой версии. Клиент кеширует картинки в IndexedDB по `file_id` (`src/images/coverCache.ts`).
+- Сжатие на клиенте: JPEG, ≤600 px по длинной стороне (`src/images/compress.ts`).
+- Пользователи и ID канала — в одном месте на сервере: `tgcloud/lib/config.js` (этап 2). Фронт получает имена через endpoint `me`.
+
+## Что важно из документации Serverless (прочитано 2026-12-14)
+- Endpoint: `export default async function (input, ctx)`, `ctx.initData` уже проверен платформой; ответ — только JSON.
+- Нет env/секретов, npm-пакетов, `Buffer`, `setTimeout`, транзакций, FK. Токен бота код не видит (`api.*`).
+- Фото: `api.sendPhoto` с `new InputFile(bytes, name, {type})`, скачивание `api.getFileContent(file_id)`.
+- Схема: `tgcloud/schema.js`, применение — `npx tgcloud migrate`; деплой — `npx tgcloud push` (не собирает фронт).
+
+## Локальный запуск
+`npm install`, `npm run dev` → http://localhost:5173.
+Параметры: `?as=2` — второй пользователь, `?denied=1` — экран «Нет доступа», `?reset=1` — сброс демо-данных.
+
+## Этапы
+1. ✅ Скаффолдинг, MockProvider, все экраны.
+2. Схема БД + endpoints + белый список + ServerlessProvider.
+3. Обложки через служебный канал.
+4. Статистика (расчёт уже есть в `src/domain/stats.ts`, экран готов) — доводка.
+5. Деплой, @BotFather, README.

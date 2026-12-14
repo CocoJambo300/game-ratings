@@ -1,0 +1,387 @@
+import { useMemo, useRef, useState } from 'react';
+import { useRouter } from '../app/router';
+import { useSession, useStore } from '../app/store';
+import { Cover } from '../components/Cover';
+import { EmptyState, FieldError, Section } from '../components/common';
+import { Screen } from '../components/Screen';
+import { ScoreInput } from '../components/Score';
+import { Segmented } from '../components/Segmented';
+import { errorMessage } from '../data/errors';
+import { todayIso } from '../domain/format';
+import { knownPlatforms } from '../domain/list';
+import { ratingOf } from '../domain/ratings';
+import {
+  DEFAULT_PLATFORMS,
+  GAME_STATUSES,
+  STATUS_LABELS,
+  type Game,
+  type GameInput,
+  type GameStatus,
+} from '../domain/types';
+import {
+  LIMITS,
+  hasErrors,
+  normalizeGameInput,
+  normalizeRatingInput,
+  validateGameInput,
+  type FieldErrors,
+} from '../domain/validate';
+import { compressImage } from '../images/compress';
+import { primeCover } from '../images/coverCache';
+import { confirmDialog, haptic } from '../telegram/webapp';
+
+const OTHER = '__other__';
+
+type CoverMode = 'none' | 'url' | 'upload';
+
+const COVER_MODES = [
+  { value: 'none', label: 'Нет' },
+  { value: 'url', label: 'Ссылка' },
+  { value: 'upload', label: 'Загрузить' },
+] as const;
+
+interface FormState {
+  title: string;
+  platformChoice: string;
+  customPlatform: string;
+  finishedAt: string;
+  status: GameStatus;
+  hours: string;
+  coverMode: CoverMode;
+  coverUrl: string;
+  coverFileId: string | null;
+  coverThumbFileId: string | null;
+  score: number | null;
+  comment: string;
+}
+
+function initialState(game: Game | undefined, platforms: string[]): FormState {
+  if (!game) {
+    return {
+      title: '',
+      platformChoice: '',
+      customPlatform: '',
+      finishedAt: todayIso(),
+      status: 'completed',
+      hours: '',
+      coverMode: 'none',
+      coverUrl: '',
+      coverFileId: null,
+      coverThumbFileId: null,
+      score: null,
+      comment: '',
+    };
+  }
+  const known = platforms.includes(game.platform);
+  return {
+    title: game.title,
+    platformChoice: known ? game.platform : OTHER,
+    customPlatform: known ? '' : game.platform,
+    finishedAt: game.finishedAt ?? '',
+    status: game.status,
+    hours: game.hours === null ? '' : String(game.hours).replace('.', ','),
+    coverMode: game.coverUrl ? 'url' : game.coverFileId ? 'upload' : 'none',
+    coverUrl: game.coverUrl ?? '',
+    coverFileId: game.coverFileId,
+    coverThumbFileId: game.coverThumbFileId,
+    score: null,
+    comment: '',
+  };
+}
+
+function parseHours(s: string): number | null {
+  const t = s.trim().replace(',', '.');
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+function toInput(f: FormState): GameInput {
+  return normalizeGameInput({
+    title: f.title,
+    platform: f.platformChoice === OTHER ? f.customPlatform : f.platformChoice,
+    finishedAt: f.finishedAt || null,
+    status: f.status,
+    hours: parseHours(f.hours),
+    coverUrl: f.coverMode === 'url' ? f.coverUrl : null,
+    coverFileId: f.coverMode === 'upload' ? f.coverFileId : null,
+    coverThumbFileId: f.coverMode === 'upload' ? f.coverThumbFileId : null,
+  });
+}
+
+export function GameForm({ id }: { id: number | null }) {
+  const { games } = useStore();
+  const { back } = useRouter();
+  const game = id === null ? undefined : games.find((g) => g.id === id);
+
+  if (id !== null && !game) {
+    return (
+      <Screen onBack={back}>
+        <EmptyState icon="🗑️" title="Игра не найдена">
+          Возможно, её уже удалили.
+        </EmptyState>
+      </Screen>
+    );
+  }
+  return <GameFormView game={game} />;
+}
+
+function GameFormView({ game }: { game: Game | undefined }) {
+  const store = useStore();
+  const session = useSession();
+  const { back, replace } = useRouter();
+  const isNew = game === undefined;
+
+  const platforms = useMemo(() => knownPlatforms(store.games, DEFAULT_PLATFORMS), [store.games]);
+  const [initial] = useState(() => initialState(game, platforms));
+  const [form, setForm] = useState<FormState>(initial);
+  const [errors, setErrors] = useState<FieldErrors<GameInput>>({});
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((f) => ({ ...f, [key]: value }));
+
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+
+  async function handleBack() {
+    if (dirty && !(await confirmDialog('Выйти без сохранения? Изменения пропадут.'))) return;
+    back();
+  }
+
+  async function pickImage(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFormError('Нужен файл с картинкой');
+      return;
+    }
+    setUploading(true);
+    setFormError(null);
+    try {
+      const compressed = await compressImage(file);
+      const uploaded = await store.uploadCover(compressed);
+      await primeCover(uploaded.fileId, compressed);
+      if (uploaded.thumbFileId) await primeCover(uploaded.thumbFileId, compressed);
+      setForm((f) => ({ ...f, coverFileId: uploaded.fileId, coverThumbFileId: uploaded.thumbFileId }));
+      haptic.success();
+    } catch (e) {
+      haptic.error();
+      setFormError(`Не удалось загрузить картинку. ${errorMessage(e)}`);
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  }
+
+  async function save() {
+    const input = toInput(form);
+    const found = validateGameInput(input);
+    if (form.platformChoice === OTHER && !form.customPlatform.trim()) found.platform = 'Введите название платформы';
+    if (form.coverMode === 'upload' && !form.coverFileId) found.coverFileId = 'Выберите картинку или другой вариант обложки';
+    setErrors(found);
+    if (hasErrors(found)) {
+      haptic.error();
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      if (isNew) {
+        const rating = normalizeRatingInput({ score: form.score, comment: form.comment });
+        const created = await store.createGame(
+          input,
+          rating.score !== null || rating.comment !== null ? rating : null,
+        );
+        haptic.success();
+        replace({ name: 'game', id: created.id });
+      } else {
+        await store.updateGame(game.id, input);
+        haptic.success();
+        back();
+      }
+    } catch (e) {
+      haptic.error();
+      setFormError(errorMessage(e));
+      setSaving(false);
+    }
+  }
+
+  const preview = {
+    title: form.title || '?',
+    coverUrl: form.coverMode === 'url' && form.coverUrl.trim() ? form.coverUrl.trim() : null,
+    coverFileId: form.coverMode === 'upload' ? form.coverFileId : null,
+    coverThumbFileId: null,
+  };
+  const showPreview = preview.coverUrl !== null || preview.coverFileId !== null;
+  const myExisting = game ? ratingOf(game, session.me.id) : null;
+
+  return (
+    <Screen
+      title={isNew ? 'Новая игра' : 'Редактирование'}
+      onBack={handleBack}
+      mainButton={{
+        text: isNew ? 'Добавить' : 'Сохранить',
+        onClick: save,
+        loading: saving,
+        disabled: uploading,
+      }}
+    >
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <Section>
+          <label className="field">
+            <span className="field-label">Название *</span>
+            <input
+              className="input"
+              value={form.title}
+              maxLength={LIMITS.title}
+              onChange={(e) => set('title', e.target.value)}
+              placeholder="Например, Hollow Knight"
+              autoFocus={isNew}
+            />
+            <FieldError message={errors.title} />
+          </label>
+
+          <label className="field">
+            <span className="field-label">Платформа *</span>
+            <select
+              className="select"
+              value={form.platformChoice}
+              onChange={(e) => set('platformChoice', e.target.value)}
+            >
+              <option value="" disabled>
+                Выберите…
+              </option>
+              {platforms.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+              <option value={OTHER}>Другая…</option>
+            </select>
+            {form.platformChoice === OTHER && (
+              <input
+                className="input"
+                value={form.customPlatform}
+                maxLength={LIMITS.platform}
+                onChange={(e) => set('customPlatform', e.target.value)}
+                placeholder="Название платформы"
+              />
+            )}
+            <FieldError message={errors.platform} />
+          </label>
+
+          <div className="field">
+            <span className="field-label">Статус</span>
+            <Segmented<GameStatus>
+              ariaLabel="Статус"
+              options={GAME_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+              value={form.status}
+              onChange={(s) => set('status', s)}
+            />
+          </div>
+
+          <div className="field-row">
+            <label className="field">
+              <span className="field-label">Дата прохождения</span>
+              <input
+                className="input"
+                type="date"
+                value={form.finishedAt}
+                max={todayIso()}
+                onChange={(e) => set('finishedAt', e.target.value)}
+              />
+              <FieldError message={errors.finishedAt} />
+            </label>
+            <label className="field field-narrow">
+              <span className="field-label">Часы</span>
+              <input
+                className="input"
+                inputMode="decimal"
+                value={form.hours}
+                onChange={(e) => set('hours', e.target.value)}
+                placeholder="—"
+              />
+              <FieldError message={errors.hours} />
+            </label>
+          </div>
+        </Section>
+
+        <Section title="Обложка">
+          <Segmented<CoverMode>
+            ariaLabel="Обложка"
+            options={COVER_MODES}
+            value={form.coverMode}
+            onChange={(m) => set('coverMode', m)}
+          />
+          {form.coverMode === 'url' && (
+            <label className="field">
+              <input
+                className="input"
+                type="url"
+                inputMode="url"
+                value={form.coverUrl}
+                maxLength={LIMITS.url}
+                onChange={(e) => set('coverUrl', e.target.value)}
+                placeholder="https://…/cover.jpg"
+              />
+              <FieldError message={errors.coverUrl} />
+            </label>
+          )}
+          {form.coverMode === 'upload' && (
+            <div className="field">
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => void pickImage(e.target.files?.[0])}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                disabled={uploading}
+                onClick={() => fileInput.current?.click()}
+              >
+                {uploading ? 'Загружаем…' : form.coverFileId ? 'Выбрать другую картинку' : 'Выбрать картинку'}
+              </button>
+              <FieldError message={errors.coverFileId} />
+            </div>
+          )}
+          {showPreview && (
+            <div className="cover-preview">
+              <Cover game={preview} variant="full" />
+            </div>
+          )}
+        </Section>
+
+        {isNew ? (
+          <Section title="Моя оценка">
+            <ScoreInput value={form.score} onChange={(v) => set('score', v)} />
+            <textarea
+              className="input textarea"
+              placeholder="Мой комментарий (необязательно)"
+              value={form.comment}
+              maxLength={LIMITS.comment}
+              rows={3}
+              onChange={(e) => set('comment', e.target.value)}
+            />
+          </Section>
+        ) : (
+          myExisting === null && <p className="hint footnote">Оценку можно поставить на странице игры.</p>
+        )}
+
+        <FieldError message={formError ?? undefined} />
+        {/* Lets the keyboard "Go" key submit the form. */}
+        <button type="submit" hidden />
+      </form>
+    </Screen>
+  );
+}

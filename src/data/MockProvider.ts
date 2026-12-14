@@ -1,0 +1,234 @@
+import type {
+  Game,
+  GameInput,
+  Rating,
+  RatingInput,
+  Session,
+  UploadedCover,
+  UserId,
+} from '../domain/types';
+import {
+  hasErrors,
+  normalizeGameInput,
+  normalizeRatingInput,
+  validateGameInput,
+  validateRatingInput,
+} from '../domain/validate';
+import type { DataProvider } from './DataProvider';
+import { AccessDeniedError, DataError } from './errors';
+import { MOCK_MEMBERS, SEED_GAMES } from './mockSeed';
+
+// Stored rows mirror the server tables (games / ratings) so the mock behaves
+// like the real backend, including "delete game → delete its ratings".
+type GameRow = Omit<Game, 'ratings'>;
+interface RatingRow extends Rating {
+  gameId: number;
+}
+interface MockDb {
+  nextGameId: number;
+  nextCoverId: number;
+  games: GameRow[];
+  ratings: RatingRow[];
+}
+
+const DB_KEY = 'game-ratings:mock:v1';
+const COVER_KEY = (id: string) => `game-ratings:mock:cover:${id}`;
+
+export interface MockOptions {
+  /** Which fake member is "me": 1 or 2. */
+  meId?: UserId;
+  /** Simulate a user who is not on the allow-list. */
+  denied?: boolean;
+  /** Artificial latency, ms. */
+  latency?: number;
+}
+
+function seedDb(): MockDb {
+  const now = new Date().toISOString();
+  const db: MockDb = { nextGameId: 1, nextCoverId: 1, games: [], ratings: [] };
+  for (const s of SEED_GAMES) {
+    const id = db.nextGameId++;
+    db.games.push({
+      id,
+      title: s.title,
+      platform: s.platform,
+      finishedAt: s.finishedAt,
+      status: s.status,
+      hours: s.hours,
+      coverUrl: null,
+      coverFileId: null,
+      coverThumbFileId: null,
+      createdBy: MOCK_MEMBERS[id % 2].id,
+      createdAt: now,
+      updatedAt: now,
+    });
+    MOCK_MEMBERS.forEach((m, i) => {
+      const score = s.scores[i];
+      const comment = s.comments?.[i] ?? null;
+      if (score !== null || comment !== null) {
+        db.ratings.push({ gameId: id, userId: m.id, score, comment, updatedAt: now });
+      }
+    });
+  }
+  return db;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export class MockProvider implements DataProvider {
+  private readonly meId: UserId;
+  private readonly denied: boolean;
+  private readonly latency: number;
+
+  constructor(options: MockOptions = {}) {
+    this.meId = options.meId === 2 ? 2 : 1;
+    this.denied = options.denied ?? false;
+    this.latency = options.latency ?? 250;
+  }
+
+  /** Drops all local data and restores the seed list. */
+  static reset(): void {
+    localStorage.removeItem(DB_KEY);
+  }
+
+  private async tick(): Promise<void> {
+    await new Promise((r) => setTimeout(r, this.latency));
+    if (this.denied) throw new AccessDeniedError();
+  }
+
+  private load(): MockDb {
+    const raw = localStorage.getItem(DB_KEY);
+    if (raw) {
+      try {
+        return JSON.parse(raw) as MockDb;
+      } catch {
+        // fall through to a fresh seed
+      }
+    }
+    const db = seedDb();
+    this.save(db);
+    return db;
+  }
+
+  private save(db: MockDb): void {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+  }
+
+  private assemble(db: MockDb, row: GameRow): Game {
+    const ratings = db.ratings
+      .filter((r) => r.gameId === row.id)
+      .map(({ gameId: _gameId, ...r }) => r);
+    return { ...row, ratings };
+  }
+
+  private findGame(db: MockDb, id: number): GameRow {
+    const row = db.games.find((g) => g.id === id);
+    if (!row) throw new DataError('Игра не найдена — возможно, её уже удалили', 'NOT_FOUND');
+    return row;
+  }
+
+  private checkGame(input: GameInput): GameInput {
+    const normalized = normalizeGameInput(input);
+    const errors = validateGameInput(normalized);
+    if (hasErrors(errors)) throw new DataError(Object.values(errors).join('; '), 'VALIDATION');
+    return normalized;
+  }
+
+  private writeRating(db: MockDb, gameId: number, input: RatingInput): void {
+    const rating = normalizeRatingInput(input);
+    const errors = validateRatingInput(rating);
+    if (hasErrors(errors)) throw new DataError(Object.values(errors).join('; '), 'VALIDATION');
+    const now = new Date().toISOString();
+    const existing = db.ratings.find((r) => r.gameId === gameId && r.userId === this.meId);
+    if (existing) Object.assign(existing, rating, { updatedAt: now });
+    else db.ratings.push({ gameId, userId: this.meId, ...rating, updatedAt: now });
+  }
+
+  async getSession(): Promise<Session> {
+    await this.tick();
+    const me = MOCK_MEMBERS.find((m) => m.id === this.meId)!;
+    const partner = MOCK_MEMBERS.find((m) => m.id !== this.meId)!;
+    return { me: { ...me }, partner: { ...partner } };
+  }
+
+  async listGames(): Promise<Game[]> {
+    await this.tick();
+    const db = this.load();
+    return db.games.map((g) => this.assemble(db, g));
+  }
+
+  async createGame(input: GameInput, myRating: RatingInput | null): Promise<Game> {
+    await this.tick();
+    const data = this.checkGame(input);
+    const db = this.load();
+    const now = new Date().toISOString();
+    const row: GameRow = {
+      id: db.nextGameId++,
+      ...data,
+      createdBy: this.meId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.games.push(row);
+    if (myRating && (myRating.score !== null || myRating.comment)) {
+      this.writeRating(db, row.id, myRating);
+    }
+    this.save(db);
+    return this.assemble(db, row);
+  }
+
+  async updateGame(id: number, input: GameInput): Promise<Game> {
+    await this.tick();
+    const data = this.checkGame(input);
+    const db = this.load();
+    const row = this.findGame(db, id);
+    Object.assign(row, data, { updatedAt: new Date().toISOString() });
+    this.save(db);
+    return this.assemble(db, row);
+  }
+
+  async deleteGame(id: number): Promise<void> {
+    await this.tick();
+    const db = this.load();
+    this.findGame(db, id);
+    db.ratings = db.ratings.filter((r) => r.gameId !== id);
+    db.games = db.games.filter((g) => g.id !== id);
+    this.save(db);
+  }
+
+  async setMyRating(gameId: number, rating: RatingInput): Promise<Game> {
+    await this.tick();
+    const db = this.load();
+    const row = this.findGame(db, gameId);
+    this.writeRating(db, gameId, rating);
+    this.save(db);
+    return this.assemble(db, row);
+  }
+
+  async uploadCover(image: Blob): Promise<UploadedCover> {
+    await this.tick();
+    const db = this.load();
+    const fileId = `mock-cover-${db.nextCoverId++}`;
+    try {
+      localStorage.setItem(COVER_KEY(fileId), await blobToDataUrl(image));
+    } catch {
+      throw new DataError('Не хватает места в localStorage для картинки', 'STORAGE_FULL');
+    }
+    this.save(db);
+    return { fileId, thumbFileId: null };
+  }
+
+  async getCoverImage(fileId: string): Promise<Blob> {
+    await this.tick();
+    const dataUrl = localStorage.getItem(COVER_KEY(fileId));
+    if (!dataUrl) throw new DataError('Картинка не найдена', 'NOT_FOUND');
+    return (await fetch(dataUrl)).blob();
+  }
+}

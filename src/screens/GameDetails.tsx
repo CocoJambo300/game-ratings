@@ -1,0 +1,183 @@
+import { useEffect, useState } from 'react';
+import { useRouter } from '../app/router';
+import { useSession, useStore } from '../app/store';
+import { Cover } from '../components/Cover';
+import { EmptyState, FieldError, Section } from '../components/common';
+import { Screen } from '../components/Screen';
+import { ScoreBadge, ScoreInput } from '../components/Score';
+import { errorMessage } from '../data/errors';
+import { formatDate, formatHours } from '../domain/format';
+import { averageScore, ratingOf } from '../domain/ratings';
+import { STATUS_LABELS, type Game } from '../domain/types';
+import { LIMITS, normalizeRatingInput } from '../domain/validate';
+import { alertDialog, confirmDialog, haptic } from '../telegram/webapp';
+
+const timestampFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+function formatTimestamp(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : timestampFormatter.format(d);
+}
+
+export function GameDetails({ id }: { id: number }) {
+  const { games } = useStore();
+  const { back } = useRouter();
+  const game = games.find((g) => g.id === id);
+
+  if (!game) {
+    return (
+      <Screen onBack={back}>
+        <EmptyState icon="🗑️" title="Игра не найдена">
+          Возможно, её уже удалили.
+        </EmptyState>
+      </Screen>
+    );
+  }
+  return <GameDetailsView game={game} />;
+}
+
+function GameDetailsView({ game }: { game: Game }) {
+  const { setMyRating, deleteGame } = useStore();
+  const session = useSession();
+  const { back, push } = useRouter();
+
+  const mine = ratingOf(game, session.me.id);
+  const theirs = ratingOf(game, session.partner.id);
+
+  // Editor for my own rating; partner's rating is read-only.
+  const [score, setScore] = useState<number | null>(mine?.score ?? null);
+  const [comment, setComment] = useState(mine?.comment ?? '');
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reset the editor when the saved rating changes (after save, or another device).
+  useEffect(() => {
+    setScore(mine?.score ?? null);
+    setComment(mine?.comment ?? '');
+  }, [mine?.score, mine?.comment]);
+
+  const saved = normalizeRatingInput({ score: mine?.score ?? null, comment: mine?.comment ?? null });
+  const draft = normalizeRatingInput({ score, comment });
+  const dirty = draft.score !== saved.score || draft.comment !== saved.comment;
+
+  async function saveRating() {
+    setSaving(true);
+    setError(null);
+    try {
+      await setMyRating(game.id, draft);
+      haptic.success();
+    } catch (e) {
+      haptic.error();
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    haptic.warning();
+    const ok = await confirmDialog(`Удалить «${game.title}» вместе с оценками? Это нельзя отменить.`);
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await deleteGame(game.id);
+      haptic.success();
+      back();
+    } catch (e) {
+      haptic.error();
+      setDeleting(false);
+      await alertDialog(errorMessage(e));
+    }
+  }
+
+  const author = game.createdBy === session.me.id ? 'вы' : session.partner.name;
+
+  return (
+    <Screen
+      onBack={back}
+      mainButton={dirty ? { text: 'Сохранить оценку', onClick: saveRating, loading: saving } : null}
+    >
+      <div className="details-hero">
+        <Cover game={game} variant="full" />
+        <div className="details-head">
+          <h1 className="details-title">{game.title}</h1>
+          <div className="details-meta">
+            <span>{game.platform}</span>
+            <span className={`status status-${game.status}`}>{STATUS_LABELS[game.status]}</span>
+          </div>
+          <div className="details-meta hint">
+            <span>{formatDate(game.finishedAt)}</span>
+            {game.hours !== null && <span>{formatHours(game.hours)}</span>}
+          </div>
+        </div>
+      </div>
+
+      <Section title="Оценки">
+        <div className="avg-row">
+          <span>Средняя</span>
+          <ScoreBadge score={averageScore(game)} average size="lg" />
+        </div>
+
+        <div className="rating-block">
+          <div className="rating-head">
+            <span className="rating-name">Моя оценка</span>
+            <ScoreBadge score={score} />
+          </div>
+          <ScoreInput value={score} onChange={setScore} disabled={saving} />
+          <textarea
+            className="input textarea"
+            placeholder="Мой комментарий (необязательно)"
+            value={comment}
+            maxLength={LIMITS.comment}
+            rows={3}
+            disabled={saving}
+            onChange={(e) => setComment(e.target.value)}
+          />
+          <FieldError message={error ?? undefined} />
+        </div>
+
+        <div className="rating-block">
+          <div className="rating-head">
+            <span className="rating-name">{session.partner.name}</span>
+            <ScoreBadge score={theirs?.score ?? null} />
+          </div>
+          {theirs?.comment ? (
+            <p className="rating-comment">{theirs.comment}</p>
+          ) : (
+            <p className="hint">{theirs?.score != null ? 'Без комментария' : 'Ещё не оценил(а)'}</p>
+          )}
+        </div>
+      </Section>
+
+      <Section>
+        <div className="actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-block"
+            onClick={() => push({ name: 'form', id: game.id })}
+          >
+            Редактировать игру
+          </button>
+          <button
+            type="button"
+            className="btn btn-destructive btn-block"
+            onClick={remove}
+            disabled={deleting}
+          >
+            {deleting ? 'Удаляем…' : 'Удалить игру'}
+          </button>
+        </div>
+      </Section>
+
+      <p className="footnote hint">
+        Добавил(а): {author} · {formatTimestamp(game.createdAt)}
+        {game.updatedAt !== game.createdAt && <> · изменено {formatTimestamp(game.updatedAt)}</>}
+      </p>
+    </Screen>
+  );
+}
