@@ -11,25 +11,47 @@ export const SORT_LABELS: Record<SortKey, string> = {
   title: 'По названию',
 };
 
+/** Games still waiting for a score: from anyone, from me, from the partner, from both. */
+export type UnratedFilter = 'any' | 'mine' | 'partner' | 'both';
+
+export const UNRATED_FILTERS: readonly UnratedFilter[] = ['any', 'mine', 'partner', 'both'];
+
+export function unratedLabel(filter: UnratedFilter, session: Session): string {
+  return {
+    any: 'Ещё не оценено (все)',
+    mine: 'Нет моей оценки',
+    partner: `Нет оценки: ${session.partner.name}`,
+    both: 'Никто не оценил',
+  }[filter];
+}
+
+function isUnrated(game: Game, filter: UnratedFilter, session: Session): boolean {
+  const mine = scoreOf(game, session.me.id) === null;
+  const partner = scoreOf(game, session.partner.id) === null;
+  return { any: mine || partner, mine, partner, both: mine && partner }[filter];
+}
+
 export interface ListFilters {
   query: string;
   platform: string | null;
   status: GameStatus | null;
+  unrated: UnratedFilter | null;
 }
 
-export const EMPTY_FILTERS: ListFilters = { query: '', platform: null, status: null };
+export const EMPTY_FILTERS: ListFilters = { query: '', platform: null, status: null, unrated: null };
 
 function normalize(s: string): string {
   return s.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
 }
 
-export function filterGames(games: readonly Game[], filters: ListFilters): Game[] {
+export function filterGames(games: readonly Game[], filters: ListFilters, session: Session): Game[] {
   const q = normalize(filters.query);
   return games.filter(
     (g) =>
       (!q || normalize(g.title).includes(q)) &&
       (filters.platform === null || g.platform === filters.platform) &&
-      (filters.status === null || g.status === filters.status),
+      (filters.status === null || g.status === filters.status) &&
+      (filters.unrated === null || isUnrated(g, filters.unrated, session)),
   );
 }
 

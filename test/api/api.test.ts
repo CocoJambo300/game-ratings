@@ -178,9 +178,41 @@ describe('service', () => {
     await expectApiError(handle('setMyRating', { gameId: 99, rating: { score: 5 } }, session, repo), 'NOT_FOUND');
   });
 
+  it('notifies the partner, never the author, and only about real changes', async () => {
+    const repo = new MemoryRepo();
+    const sent: { chatId: number; text: string }[] = [];
+    const run = (action: string, input: Record<string, unknown>, who = session) =>
+      handle(action, input, who, repo, (chatId, text) => void sent.push({ chatId, text }));
+    const last = () => sent[sent.length - 1];
+
+    await run('createGame', { game: gameInput, myRating: { score: 9, comment: 'топ' } });
+    expect(last()).toEqual({
+      chatId: 222,
+      text: '🎮 Аня: новая игра в списке\n«Hades» · PC · Пройдено\n⭐ Оценка: 9/10\n💬 топ',
+    });
+
+    await run('setMyRating', { gameId: 1, rating: { score: 7, comment: null } }, partnerSession);
+    expect(last()).toEqual({ chatId: 111, text: 'Боря: «Hades»\n⭐ Оценка: 7/10' });
+    await run('setMyRating', { gameId: 1, rating: { score: 8, comment: null } }, partnerSession);
+    expect(last().text).toContain('8/10 (было 7)');
+
+    // Same rating, or an edit that keeps the status: silent.
+    await run('setMyRating', { gameId: 1, rating: { score: 8, comment: null } }, partnerSession);
+    await run('updateGame', { id: 1, game: { ...gameInput, hours: 50 } });
+    await run('listGames', {});
+    expect(sent).toHaveLength(3);
+
+    await run('updateGame', { id: 1, game: { ...gameInput, status: 'dropped' } });
+    expect(last()).toEqual({ chatId: 222, text: '🔄 Аня: «Hades»\nСтатус: Пройдено → Брошено' });
+    await run('deleteGame', { id: 1 });
+    expect(last().text).toContain('удалена');
+    await expectApiError(run('deleteGame', { id: 1 }), 'NOT_FOUND');
+    expect(sent).toHaveLength(5);
+  });
+
   it('updates and deletes games, cleaning up uploaded covers', async () => {
     const repo = new MemoryRepo();
-    const uploaded = (await handle('uploadCover', { data: btoa('jpegbytes'), mime: 'image/jpeg' }, session, repo, () => UUID)) as {
+    const uploaded = (await handle('uploadCover', { data: btoa('jpegbytes'), mime: 'image/jpeg' }, session, repo, undefined, () => UUID)) as {
       fileId: string;
     };
     expect(uploaded.fileId).toBe(`${UUID}.jpg`);

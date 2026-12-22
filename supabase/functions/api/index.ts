@@ -6,13 +6,18 @@
 // → 200 { ok: true, result } | 4xx/5xx { ok: false, error: { code, message } }
 //
 // Secrets (supabase secrets set …): TELEGRAM_BOT_TOKEN, ALLOWED_USERS ("id:Имя,id:Имя").
+// WEBAPP_URL (set by CI) is the button under the bot's notifications.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
 
 import { ApiError } from './errors.ts';
 import { verifyInitData } from './initData.ts';
 import { parseAllowedUsers, sessionFor } from './members.ts';
+import { sendNotification } from './notify.ts';
 import { handle } from './service.ts';
 import { createSupabaseRepo } from './supabaseRepo.ts';
+
+// Provided by the Supabase runtime: keeps background work alive after the response.
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
 /** Init data stays valid for a week: the app may stay open for a long time. */
 const INIT_DATA_MAX_AGE = 7 * 24 * 60 * 60;
@@ -76,7 +81,9 @@ Deno.serve(async (req) => {
         ? (body.input as Record<string, unknown>)
         : {};
 
-    const result = await handle(body.action, input, session, repo);
+    const notify = (chatId: number, text: string) =>
+      EdgeRuntime.waitUntil(sendNotification(botToken, Deno.env.get('WEBAPP_URL') ?? '', chatId, text));
+    const result = await handle(body.action, input, session, repo, notify);
     return json(200, { ok: true, result });
   } catch (e) {
     if (e instanceof ApiError) return errorResponse(e);

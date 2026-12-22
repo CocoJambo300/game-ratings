@@ -3,6 +3,7 @@
 
 import { ApiError, rejectInvalid } from './errors.ts';
 import type { Session } from './members.ts';
+import { gameAddedText, gameDeletedText, gameUpdatedText, ratingText, type Notify } from './notify.ts';
 import type { GameFields, GameRow, Repo } from './repo.ts';
 import { COVER_MIME, COVER_PATH_RE, LIMITS, parseGameInput, parseId, parseRatingInput, type GameValue } from './validate.ts';
 
@@ -79,9 +80,13 @@ export async function handle(
   input: Input,
   session: Session,
   repo: Repo,
+  notify: Notify = () => {},
   newId: () => string = () => crypto.randomUUID(),
 ): Promise<unknown> {
   const me = session.me.id;
+  const tellPartner = (text: string | null) => {
+    if (text) notify(session.partner.id, text);
+  };
 
   switch (action) {
     case 'me':
@@ -102,6 +107,7 @@ export async function handle(
       if (rating && (rating.value.score !== null || rating.value.comment !== null)) {
         await repo.upsertRating(id, me, rating.value.score, rating.value.comment);
       }
+      tellPartner(gameAddedText(session.me.name, game.value, rating?.value ?? null));
       return loadGame(repo, id);
     }
 
@@ -116,6 +122,7 @@ export async function handle(
       if (before.cover_file_id && before.cover_file_id !== game.value.coverFileId) {
         await removeCoverQuietly(repo, before.cover_file_id);
       }
+      tellPartner(gameUpdatedText(session.me.name, before, game.value));
       return loadGame(repo, id);
     }
 
@@ -124,6 +131,7 @@ export async function handle(
       const deleted = await repo.deleteGame(id);
       if (!deleted) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
       await removeCoverQuietly(repo, deleted.cover_file_id);
+      tellPartner(gameDeletedText(session.me.name, deleted.title));
       return { deleted: true };
     }
 
@@ -132,8 +140,11 @@ export async function handle(
       const gameId = requireId(input.gameId);
       const rating = parseRatingInput(input.rating);
       rejectInvalid(rating.errors);
-      if (!(await repo.getGame(gameId))) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      const before = await repo.getGame(gameId);
+      if (!before) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
       await repo.upsertRating(gameId, me, rating.value.score, rating.value.comment);
+      const old = before.ratings.find((r) => r.user_id === me);
+      tellPartner(ratingText(session.me.name, before.title, old, rating.value));
       return loadGame(repo, gameId);
     }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatAverage, plural } from './format';
-import { filterGames, knownPlatforms, sortGames } from './list';
+import { EMPTY_FILTERS, filterGames, knownPlatforms, sortGames } from './list';
 import { averageScore } from './ratings';
 import { computeStats } from './stats';
 import type { Game, Session } from './types';
@@ -89,9 +89,24 @@ describe('list', () => {
   });
 
   it('filters by query (case and ё insensitive), platform and status', () => {
-    expect(filterGames(games, { query: 'елк', platform: null, status: null })).toHaveLength(1);
-    expect(filterGames(games, { query: '', platform: 'Switch', status: null })).toHaveLength(1);
-    expect(filterGames(games, { query: '', platform: null, status: 'dropped' })).toHaveLength(1);
+    expect(filterGames(games, { ...EMPTY_FILTERS, query: 'елк' }, session)).toHaveLength(1);
+    expect(filterGames(games, { ...EMPTY_FILTERS, platform: 'Switch' }, session)).toHaveLength(1);
+    expect(filterGames(games, { ...EMPTY_FILTERS, status: 'dropped' }, session)).toHaveLength(1);
+  });
+
+  it('filters games that still need a score', () => {
+    const list = [
+      game({ title: 'both rated', scores: [8, 9] }),
+      game({ title: 'only me', scores: [8, null] }),
+      game({ title: 'only partner', scores: [null, 9] }),
+      game({ title: 'nobody', scores: [null, null] }),
+    ];
+    const titles = (unrated: 'any' | 'mine' | 'partner' | 'both') =>
+      filterGames(list, { ...EMPTY_FILTERS, unrated }, session).map((g) => g.title);
+    expect(titles('any')).toEqual(['only me', 'only partner', 'nobody']);
+    expect(titles('mine')).toEqual(['only partner', 'nobody']);
+    expect(titles('partner')).toEqual(['only me', 'nobody']);
+    expect(titles('both')).toEqual(['nobody']);
   });
 
   it('merges default and used platforms', () => {

@@ -9,10 +9,13 @@ import { plural, yearOf } from '../domain/format';
 import {
   EMPTY_FILTERS,
   SORT_LABELS,
+  UNRATED_FILTERS,
   filterGames,
   sortGames,
+  unratedLabel,
   usedPlatforms,
   type SortKey,
+  type UnratedFilter,
 } from '../domain/list';
 import { averageScore, scoreOf } from '../domain/ratings';
 import { GAME_STATUSES, STATUS_LABELS, type Game, type GameStatus, type Session } from '../domain/types';
@@ -58,11 +61,11 @@ export function GamesList() {
 
   const platforms = useMemo(() => usedPlatforms(games), [games]);
   const visible = useMemo(
-    () => sortGames(filterGames(games, filters), sort, session),
+    () => sortGames(filterGames(games, filters, session), sort, session),
     [games, filters, sort, session],
   );
   const filtered =
-    filters.query !== '' || filters.platform !== null || filters.status !== null;
+    filters.query !== '' || filters.platform !== null || filters.status !== null || filters.unrated !== null;
 
   return (
     <Screen
@@ -125,6 +128,23 @@ export function GamesList() {
               {GAME_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="toolbar-row">
+            <select
+              className="select"
+              aria-label="Оценки"
+              value={filters.unrated ?? ''}
+              onChange={(e) =>
+                setFilters({ ...filters, unrated: (e.target.value || null) as UnratedFilter | null })
+              }
+            >
+              <option value="">Любые оценки</option>
+              {UNRATED_FILTERS.map((f) => (
+                <option key={f} value={f}>
+                  {unratedLabel(f, session)}
                 </option>
               ))}
             </select>
