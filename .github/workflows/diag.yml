@@ -23,11 +23,11 @@ jobs:
           q() { curl -sG "https://api.supabase.com/v1/projects/$REF/analytics/endpoints/logs" -H "Authorization: Bearer $A" \
             --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" --data-urlencode "sql=$1"; }
           echo "--- sources"
-          q "select source_name, count(*) as n from logs group by source_name" | jq -c .
+          q "select source, count(*) as n from logs group by source" | jq -c .
           echo "--- function console"
-          q "select timestamp, event_message from logs where source_name='function_logs' order by timestamp desc limit 100" | jq -c 'if .result then (.result[] | [.timestamp, (.event_message[0:140])]) else . end'
+          q "select timestamp, event_message from logs where source='function_logs' order by timestamp desc limit 100" | jq -c 'if .result then (.result[] | [.timestamp, (.event_message[0:140])]) else . end'
           echo "--- requests"
-          q "select timestamp, log_attributes['request.method'] as m, log_attributes['response.status_code'] as s, log_attributes['request.pathname'] as p from logs where source_name='function_edge_logs' order by timestamp desc limit 40" | jq -c 'if .result then (.result[]|[.timestamp,.m,.s,.p]) else . end'
+          q "select timestamp, log_attributes['request.method'] as m, log_attributes['response.status_code'] as s, log_attributes['request.pathname'] as p from logs where source='function_edge_logs' order by timestamp desc limit 40" | jq -c 'if .result then (.result[]|[.timestamp,.m,.s,.p]) else . end'
           echo "--- recent games"
           first=${U%%:*}
           curl -s "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $A" -H 'Content-Type: application/json' \
