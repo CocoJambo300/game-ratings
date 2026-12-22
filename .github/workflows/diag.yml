@@ -20,9 +20,15 @@ jobs:
             curl -s "https://api.telegram.org/bot$T/getChat?chat_id=$id" | jq -c "{member:$n, ok, error_code, description}"
           done
           start=$(date -u -d '23 hours ago' +%FT%TZ); end=$(date -u +%FT%TZ)
-          q() { curl -sG "https://api.supabase.com/v1/projects/$REF/analytics/endpoints/logs.all" -H "Authorization: Bearer $A" \
+          q() { curl -sG "https://api.supabase.com/v1/projects/$REF/analytics/endpoints/logs" -H "Authorization: Bearer $A" \
             --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" --data-urlencode "sql=$1"; }
+          echo "--- sources"
+          q "select source_name, count(*) as n from logs group by source_name" | jq -c .
           echo "--- function console"
-          q "select datetime(timestamp) as t, event_message from function_logs order by timestamp desc limit 60" | jq -c 'if .result then (.result[] | select(.event_message|test("notification|rror|WEBAPP";"i")) | [.t, .event_message[0:160]]) else . end'
+          q "select timestamp, event_message from logs where source_name='function_logs' order by timestamp desc limit 100" | jq -c 'if .result then (.result[] | [.timestamp, (.event_message[0:140])]) else . end'
           echo "--- requests"
-          q "select datetime(function_edge_logs.timestamp) as t, r.method as m, s.status_code as s from function_edge_logs cross join unnest(metadata) as md cross join unnest(md.request) as r cross join unnest(md.response) as s order by function_edge_logs.timestamp desc limit 30" | jq -c 'if .result then (.result[]|[.t,.m,.s]) else . end'
+          q "select timestamp, log_attributes['request.method'] as m, log_attributes['response.status_code'] as s, log_attributes['request.pathname'] as p from logs where source_name='function_edge_logs' order by timestamp desc limit 40" | jq -c 'if .result then (.result[]|[.timestamp,.m,.s,.p]) else . end'
+          echo "--- recent games"
+          first=${U%%:*}
+          curl -s "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $A" -H 'Content-Type: application/json' \
+            -d "{\"query\":\"select id, status, created_by=$first as by_first_member, created_at, updated_at from games order by created_at desc limit 5\",\"read_only\":true}" | jq -c 'if type=="array" then .[] else . end'
