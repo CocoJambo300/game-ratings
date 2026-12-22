@@ -111,7 +111,7 @@ function GameDetailsView({ game }: { game: Game }) {
             <span className={`status status-${game.status}`}>{STATUS_LABELS[game.status]}</span>
           </div>
           <div className="details-meta hint">
-            <span>{formatDate(game.finishedAt)}</span>
+            {game.status !== 'planned' && <span>{formatDate(game.finishedAt)}</span>}
             {game.hours !== null && <span>{formatHours(game.hours)}</span>}
           </div>
         </div>

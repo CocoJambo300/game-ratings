@@ -11,7 +11,7 @@ export const SORT_LABELS: Record<SortKey, string> = {
   title: 'По названию',
 };
 
-/** Games still waiting for a score: from anyone, from me, from the partner, from both. */
+/** Games still waiting for a score (planned ones are not played yet, so they never match): from anyone, from me, from the partner, from both. */
 export type UnratedFilter = 'any' | 'mine' | 'partner' | 'both';
 
 export const UNRATED_FILTERS: readonly UnratedFilter[] = ['any', 'mine', 'partner', 'both'];
@@ -26,6 +26,7 @@ export function unratedLabel(filter: UnratedFilter, session: Session): string {
 }
 
 function isUnrated(game: Game, filter: UnratedFilter, session: Session): boolean {
+  if (game.status === 'planned') return false;
   const mine = scoreOf(game, session.me.id) === null;
   const partner = scoreOf(game, session.partner.id) === null;
   return { any: mine || partner, mine, partner, both: mine && partner }[filter];

@@ -26,6 +26,7 @@ export interface Disagreement {
 }
 
 export interface Stats {
+  /** Played games: everything except «Собираемся пройти», which only counts in byStatus. */
   total: number;
   byYear: YearCount[];
   byStatus: Record<GameStatus, number>;
@@ -49,7 +50,7 @@ export function computeStats(games: readonly Game[], session: Session, topSize =
 
   const years = new Map<number | null, number>();
   const platforms = new Map<string, number>();
-  const byStatus: Record<GameStatus, number> = { completed: 0, playing: 0, dropped: 0 };
+  const byStatus: Record<GameStatus, number> = { completed: 0, playing: 0, planned: 0, dropped: 0 };
   const myScores: number[] = [];
   const partnerScores: number[] = [];
   const ranked: RankedGame[] = [];
@@ -57,10 +58,12 @@ export function computeStats(games: readonly Game[], session: Session, topSize =
   let totalHours = 0;
 
   for (const game of games) {
+    byStatus[game.status] += 1;
+    if (game.status === 'planned') continue;
+
     const year = yearOf(game.finishedAt);
     years.set(year, (years.get(year) ?? 0) + 1);
     platforms.set(game.platform, (platforms.get(game.platform) ?? 0) + 1);
-    byStatus[game.status] += 1;
     totalHours += game.hours ?? 0;
 
     const mine = scoreOf(game, me);
@@ -91,7 +94,7 @@ export function computeStats(games: readonly Game[], session: Session, topSize =
   disagreements.sort((a, b) => b.diff - a.diff);
 
   return {
-    total: games.length,
+    total: games.length - byStatus.planned,
     byYear,
     byStatus,
     byPlatform,

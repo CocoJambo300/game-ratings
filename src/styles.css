@@ -288,6 +288,12 @@ input[type='date'].input {
   gap: 2px;
 }
 
+/* Four or more options do not fit in one row on a phone. */
+.segmented-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
 .segmented button {
   flex: 1;
   min-height: 34px;
@@ -481,6 +487,10 @@ input[type='date'].input {
 .status-playing {
   color: var(--accent);
   font-weight: 600;
+}
+
+.status-planned {
+  color: var(--link);
 }
 
 .status-dropped {
@@ -745,7 +755,7 @@ input[type='date'].input {
 
 .bar-row {
   display: grid;
-  grid-template-columns: minmax(70px, 34%) 1fr 32px;
+  grid-template-columns: minmax(70px, 40%) 1fr 32px;
   align-items: center;
   gap: 10px;
   font-size: 14px;

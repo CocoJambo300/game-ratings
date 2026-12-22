@@ -6,6 +6,7 @@ import type { GameRow } from './repo.ts';
 const STATUS_LABELS: Record<string, string> = {
   completed: 'Пройдено',
   playing: 'Проходим',
+  planned: 'Собираемся пройти',
   dropped: 'Брошено',
 };
 const COMMENT_MAX = 500;

@@ -97,12 +97,14 @@ function parseHours(s: string): number | null {
 }
 
 function toInput(f: FormState): GameInput {
+  // The date and hours fields are hidden for a game that is only planned.
+  const planned = f.status === 'planned';
   return normalizeGameInput({
     title: f.title,
     platform: f.platformChoice === OTHER ? f.customPlatform : f.platformChoice,
-    finishedAt: f.finishedAt || null,
+    finishedAt: planned ? null : f.finishedAt || null,
     status: f.status,
-    hours: parseHours(f.hours),
+    hours: planned ? null : parseHours(f.hours),
     coverUrl: f.coverMode === 'url' ? f.coverUrl : null,
     coverFileId: f.coverMode === 'upload' ? f.coverFileId : null,
     coverThumbFileId: f.coverMode === 'upload' ? f.coverThumbFileId : null,
@@ -191,7 +193,9 @@ function GameFormView({ game }: { game: Game | undefined }) {
     setFormError(null);
     try {
       if (isNew) {
-        const rating = normalizeRatingInput({ score: form.score, comment: form.comment });
+        const rating = normalizeRatingInput(
+          input.status === 'planned' ? { score: null, comment: '' } : { score: form.score, comment: form.comment },
+        );
         const created = await store.createGame(
           input,
           rating.score !== null || rating.comment !== null ? rating : null,
@@ -291,38 +295,45 @@ function GameFormView({ game }: { game: Game | undefined }) {
                   ...f,
                   status: s,
                   // A game still in progress has no finish date yet.
-                  finishedAt: s === 'playing' && f.finishedAt === todayIso() ? '' : f.finishedAt,
+                  finishedAt:
+                    s === 'playing' && f.finishedAt === todayIso()
+                      ? ''
+                      : s === 'completed' && f.status !== 'completed' && !f.finishedAt
+                        ? todayIso() // just finished it
+                        : f.finishedAt,
                 }))
               }
             />
           </div>
 
-          <div className="field-row">
-            <label className="field">
-              <span className="field-label">
-                {form.status === 'playing' ? 'Дата (необязательно)' : 'Дата прохождения'}
-              </span>
-              <input
-                className="input"
-                type="date"
-                value={form.finishedAt}
-                max={todayIso()}
-                onChange={(e) => set('finishedAt', e.target.value)}
-              />
-              <FieldError message={errors.finishedAt} />
-            </label>
-            <label className="field field-narrow">
-              <span className="field-label">Часы</span>
-              <input
-                className="input"
-                inputMode="decimal"
-                value={form.hours}
-                onChange={(e) => set('hours', e.target.value)}
-                placeholder="—"
-              />
-              <FieldError message={errors.hours} />
-            </label>
-          </div>
+          {form.status !== 'planned' && (
+            <div className="field-row">
+              <label className="field">
+                <span className="field-label">
+                  {form.status === 'playing' ? 'Дата (необязательно)' : 'Дата прохождения'}
+                </span>
+                <input
+                  className="input"
+                  type="date"
+                  value={form.finishedAt}
+                  max={todayIso()}
+                  onChange={(e) => set('finishedAt', e.target.value)}
+                />
+                <FieldError message={errors.finishedAt} />
+              </label>
+              <label className="field field-narrow">
+                <span className="field-label">Часы</span>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  value={form.hours}
+                  onChange={(e) => set('hours', e.target.value)}
+                  placeholder="—"
+                />
+                <FieldError message={errors.hours} />
+              </label>
+            </div>
+          )}
         </Section>
 
         <Section title="Обложка">
@@ -373,7 +384,7 @@ function GameFormView({ game }: { game: Game | undefined }) {
           )}
         </Section>
 
-        {isNew ? (
+        {form.status === 'planned' ? null : isNew ? (
           <Section title="Моя оценка">
             <ScoreInput value={form.score} onChange={(v) => set('score', v)} />
             <textarea

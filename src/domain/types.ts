@@ -4,13 +4,14 @@
 
 export type UserId = number;
 
-export type GameStatus = 'completed' | 'playing' | 'dropped';
+export type GameStatus = 'completed' | 'playing' | 'planned' | 'dropped';
 
-export const GAME_STATUSES: readonly GameStatus[] = ['completed', 'playing', 'dropped'];
+export const GAME_STATUSES: readonly GameStatus[] = ['completed', 'playing', 'planned', 'dropped'];
 
 export const STATUS_LABELS: Record<GameStatus, string> = {
   completed: 'Пройдено',
   playing: 'Проходим',
+  planned: 'Собираемся пройти',
   dropped: 'Брошено',
 };
 

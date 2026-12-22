@@ -204,10 +204,12 @@ describe('service', () => {
 
     await run('updateGame', { id: 1, game: { ...gameInput, status: 'dropped' } });
     expect(last()).toEqual({ chatId: 222, text: '🔄 Аня: «Hades»\nСтатус: Пройдено → Брошено' });
+    await run('updateGame', { id: 1, game: { ...gameInput, status: 'planned', finishedAt: null } });
+    expect(last().text).toContain('Брошено → Собираемся пройти');
     await run('deleteGame', { id: 1 });
     expect(last().text).toContain('удалена');
     await expectApiError(run('deleteGame', { id: 1 }), 'NOT_FOUND');
-    expect(sent).toHaveLength(5);
+    expect(sent).toHaveLength(6);
   });
 
   it('updates and deletes games, cleaning up uploaded covers', async () => {

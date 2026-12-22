@@ -17,7 +17,7 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
 }) {
   return (
-    <div className="segmented" role="tablist" aria-label={ariaLabel}>
+    <div className={options.length > 3 ? 'segmented segmented-grid' : 'segmented'} role="tablist" aria-label={ariaLabel}>
       {options.map((o) => (
         <button
           key={o.value}

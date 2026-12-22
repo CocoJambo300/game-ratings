@@ -100,6 +100,7 @@ describe('list', () => {
       game({ title: 'only me', scores: [8, null] }),
       game({ title: 'only partner', scores: [null, 9] }),
       game({ title: 'nobody', scores: [null, null] }),
+      game({ title: 'not played yet', status: 'planned' }),
     ];
     const titles = (unrated: 'any' | 'mine' | 'partner' | 'both') =>
       filterGames(list, { ...EMPTY_FILTERS, unrated }, session).map((g) => g.title);
@@ -121,6 +122,7 @@ describe('stats', () => {
       game({ title: 'B', finishedAt: '2025-01-01', scores: [8, 8], platform: 'PS5', hours: 5.5 }),
       game({ title: 'C', finishedAt: '2025-06-01', scores: [null, 9], platform: 'PC' }),
       game({ title: 'D', finishedAt: null, status: 'dropped' }),
+      game({ title: 'E', status: 'planned', platform: 'Switch' }),
     ];
     const s = computeStats(games, session);
     expect(s.total).toBe(4);
@@ -130,7 +132,9 @@ describe('stats', () => {
       { year: null, count: 1 },
     ]);
     expect(s.byPlatform[0]).toEqual({ platform: 'PC', count: 3 });
+    expect(s.byPlatform.some((p) => p.platform === 'Switch')).toBe(false);
     expect(s.byStatus.dropped).toBe(1);
+    expect(s.byStatus.planned).toBe(1);
     expect(s.myAverage).toBe(9);
     expect(s.partnerAverage).toBe(7);
     expect(s.totalHours).toBe(15.5);

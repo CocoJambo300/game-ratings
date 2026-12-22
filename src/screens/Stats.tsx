@@ -44,7 +44,7 @@ export function Stats() {
   return (
     <Screen title={<RootTabs current="stats" />}>
       {s.total === 0 ? (
-        <EmptyState icon="📊" title="Статистика появится, когда добавите игры" />
+        <EmptyState icon="📊" title="Статистика появится, когда добавите пройденные игры" />
       ) : (
         <>
           <div className="tiles">

@@ -10,7 +10,7 @@ export const LIMITS = {
   maxHours: 10000,
 };
 
-export const STATUSES = ['completed', 'playing', 'dropped'];
+export const STATUSES = ['completed', 'playing', 'planned', 'dropped'];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

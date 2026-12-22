@@ -31,7 +31,7 @@ function GameCard({ game, session, onOpen }: { game: Game; session: Session; onO
         <div className="game-card-body">
           <div className="game-card-title">{game.title}</div>
           <div className="game-card-meta">
-            {game.platform} · {year ?? 'без даты'} ·{' '}
+            {game.platform} · {game.status !== 'planned' && <>{year ?? 'без даты'} · </>}
             <span className={`status status-${game.status}`}>{STATUS_LABELS[game.status]}</span>
           </div>
           <div className="game-card-scores">
