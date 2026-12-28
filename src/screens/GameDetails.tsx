@@ -8,7 +8,8 @@ import { ScoreBadge, ScoreInput } from '../components/Score';
 import { errorMessage } from '../data/errors';
 import { formatDate, formatHours } from '../domain/format';
 import { averageScore, ratingOf } from '../domain/ratings';
-import { STATUS_LABELS, type Game } from '../domain/types';
+import { KIND_LABELS, sectionOf, statusLabel } from '../domain/sections';
+import { REACTIONS, type Game, type Reaction } from '../domain/types';
 import { LIMITS, normalizeRatingInput } from '../domain/validate';
 import { alertDialog, confirmDialog, haptic } from '../telegram/webapp';
 
@@ -31,7 +32,7 @@ export function GameDetails({ id }: { id: number }) {
   if (!game) {
     return (
       <Screen onBack={back}>
-        <EmptyState icon="🗑️" title="Игра не найдена">
+        <EmptyState icon="🗑️" title="Запись не найдена">
           Возможно, её уже удалили.
         </EmptyState>
       </Screen>
@@ -41,7 +42,7 @@ export function GameDetails({ id }: { id: number }) {
 }
 
 function GameDetailsView({ game }: { game: Game }) {
-  const { setMyRating, deleteGame } = useStore();
+  const { setMyRating, setReaction, deleteGame } = useStore();
   const session = useSession();
   const { back, push } = useRouter();
 
@@ -79,6 +80,23 @@ function GameDetailsView({ game }: { game: Game }) {
     }
   }
 
+  const [reacting, setReacting] = useState(false);
+  const canReact = theirs !== null && (theirs.score !== null || theirs.comment !== null);
+
+  async function react(reaction: Reaction) {
+    setReacting(true);
+    haptic.select();
+    try {
+      // Tapping the selected emoji again removes it.
+      await setReaction(game.id, theirs?.reaction === reaction ? null : reaction);
+    } catch (e) {
+      haptic.error();
+      await alertDialog(errorMessage(e));
+    } finally {
+      setReacting(false);
+    }
+  }
+
   async function remove() {
     haptic.warning();
     const ok = await confirmDialog(`Удалить «${game.title}» вместе с оценками? Это нельзя отменить.`);
@@ -107,8 +125,9 @@ function GameDetailsView({ game }: { game: Game }) {
         <div className="details-head">
           <h1 className="details-title">{game.title}</h1>
           <div className="details-meta">
-            <span>{game.platform}</span>
-            <span className={`status status-${game.status}`}>{STATUS_LABELS[game.status]}</span>
+            {game.kind !== 'game' && <span>{KIND_LABELS[game.kind]}</span>}
+            {game.platform && <span>{game.platform}</span>}
+            <span className={`status status-${game.status}`}>{statusLabel(game)}</span>
           </div>
           <div className="details-meta hint">
             {game.status !== 'planned' && <span>{formatDate(game.finishedAt)}</span>}
@@ -139,6 +158,11 @@ function GameDetailsView({ game }: { game: Game }) {
             onChange={(e) => setComment(e.target.value)}
           />
           <FieldError message={error ?? undefined} />
+          {mine?.reaction && (
+            <p className="reaction-received hint">
+              Реакция ({session.partner.name}): <span aria-hidden="true">{mine.reaction}</span>
+            </p>
+          )}
         </div>
 
         <div className="rating-block">
@@ -151,6 +175,22 @@ function GameDetailsView({ game }: { game: Game }) {
           ) : (
             <p className="hint">{theirs?.score != null ? 'Без комментария' : 'Ещё не оценил(а)'}</p>
           )}
+          {canReact && (
+            <div className="reactions" role="group" aria-label="Моя реакция">
+              {REACTIONS.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={`reaction-option${theirs?.reaction === r ? ' selected' : ''}`}
+                  aria-pressed={theirs?.reaction === r}
+                  disabled={reacting}
+                  onClick={() => void react(r)}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </Section>
 
@@ -159,9 +199,9 @@ function GameDetailsView({ game }: { game: Game }) {
           <button
             type="button"
             className="btn btn-secondary btn-block"
-            onClick={() => push({ name: 'form', id: game.id })}
+            onClick={() => push({ name: 'form', id: game.id, section: sectionOf(game.kind) })}
           >
-            Редактировать игру
+            Редактировать
           </button>
           <button
             type="button"
@@ -169,7 +209,7 @@ function GameDetailsView({ game }: { game: Game }) {
             onClick={remove}
             disabled={deleting}
           >
-            {deleting ? 'Удаляем…' : 'Удалить игру'}
+            {deleting ? 'Удаляем…' : 'Удалить'}
           </button>
         </div>
       </Section>

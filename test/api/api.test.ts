@@ -106,7 +106,13 @@ class MemoryRepo implements Repo {
     const r = g.ratings.find((x) => x.user_id === userId);
     const updated_at = new Date().toISOString();
     if (r) Object.assign(r, { score, comment, updated_at });
-    else g.ratings.push({ game_id: gameId, user_id: userId, score, comment, updated_at });
+    else g.ratings.push({ game_id: gameId, user_id: userId, score, comment, reaction: null, updated_at });
+  }
+  async setReaction(gameId: number, userId: number, reaction: string | null) {
+    const r = this.games.find((x) => x.id === gameId)?.ratings.find((x) => x.user_id === userId);
+    if (!r) return false;
+    r.reaction = reaction;
+    return true;
   }
   async uploadCover(path: string, bytes: Uint8Array) {
     this.covers.set(path, bytes);
@@ -210,6 +216,58 @@ describe('service', () => {
     expect(last().text).toContain('удалена');
     await expectApiError(run('deleteGame', { id: 1 }), 'NOT_FOUND');
     expect(sent).toHaveLength(6);
+  });
+
+  it('stores movies and series with their own wording', async () => {
+    const repo = new MemoryRepo();
+    const sent: string[] = [];
+    const run = (action: string, input: Record<string, unknown>) =>
+      handle(action, input, session, repo, (_id, text) => void sent.push(text));
+
+    const movie = { ...gameInput, kind: 'movie', title: 'Дюна', platform: '', status: 'planned', finishedAt: null, hours: null };
+    expect(await run('createGame', { game: movie })).toMatchObject({ id: 1, kind: 'movie', platform: '' });
+    expect(sent[0]).toBe('🎬 Аня: новый фильм в списке\n«Дюна» · Собираемся посмотреть');
+
+    // An app opened before «Кино» sends no kind: the stored one is kept.
+    const { kind: _kind, ...withoutKind } = movie;
+    expect(await run('updateGame', { id: 1, game: { ...withoutKind, status: 'playing' } })).toMatchObject({ kind: 'movie' });
+    expect(sent[1]).toContain('Собираемся посмотреть → Смотрим');
+    await run('deleteGame', { id: 1 });
+    expect(sent[2]).toBe('🗑 Аня: фильм «Дюна» удалён из списка');
+
+    expect(await run('createGame', { game: gameInput })).toMatchObject({ kind: 'game' });
+    await expectApiError(run('createGame', { game: { ...gameInput, platform: '' } }), 'VALIDATION');
+    await expectApiError(run('createGame', { game: { ...gameInput, kind: 'book' } }), 'VALIDATION');
+  });
+
+  it("reacts only to the partner's rating and notifies about a new reaction", async () => {
+    const repo = new MemoryRepo();
+    const sent: { chatId: number; text: string }[] = [];
+    const run = (action: string, input: Record<string, unknown>, who = session) =>
+      handle(action, input, who, repo, (chatId, text) => void sent.push({ chatId, text }));
+    await run('createGame', { game: gameInput, myRating: { score: 9, comment: 'топ' } });
+    sent.length = 0;
+
+    // The partner has not rated yet, so I have nothing to react to.
+    await expectApiError(run('setReaction', { gameId: 1, reaction: '🔥' }), 'VALIDATION');
+    await expectApiError(run('setReaction', { gameId: 1, reaction: 'x' }, partnerSession), 'VALIDATION');
+    await expectApiError(run('setReaction', { gameId: 9, reaction: '🔥' }, partnerSession), 'NOT_FOUND');
+
+    const g = await run('setReaction', { gameId: 1, reaction: '🔥' }, partnerSession);
+    expect(g).toMatchObject({ ratings: [{ userId: 111, score: 9, comment: 'топ', reaction: '🔥' }] });
+    expect(sent).toEqual([{ chatId: 111, text: '🔥 Боря: реакция на комментарий к «Hades»\n💬 топ' }]);
+
+    // The same reaction again and removing it are silent.
+    await run('setReaction', { gameId: 1, reaction: '🔥' }, partnerSession);
+    await run('setReaction', { gameId: 1, reaction: null }, partnerSession);
+    expect(sent).toHaveLength(1);
+
+    // A new score keeps the reaction, an emptied rating drops it.
+    await run('setReaction', { gameId: 1, reaction: '❤️' }, partnerSession);
+    await run('setMyRating', { gameId: 1, rating: { score: 8, comment: 'топ' } });
+    expect(repo.games[0].ratings[0].reaction).toBe('❤️');
+    await run('setMyRating', { gameId: 1, rating: { score: null, comment: null } });
+    expect(repo.games[0].ratings[0].reaction).toBeNull();
   });
 
   it('updates and deletes games, cleaning up uploaded covers', async () => {

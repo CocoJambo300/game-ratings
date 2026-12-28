@@ -8,12 +8,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { Section } from '../domain/sections';
 
 export type Route =
-  | { name: 'list' }
-  | { name: 'stats' }
+  | { name: 'list'; section: Section }
+  | { name: 'stats'; section: Section }
+  | { name: 'pick'; section: Section }
+  | { name: 'year'; year: number }
   | { name: 'game'; id: number }
-  | { name: 'form'; id: number | null };
+  /** `section` decides what a new item is; an existing one keeps its own. */
+  | { name: 'form'; id: number | null; section: Section };
 
 interface Entry {
   route: Route;
@@ -35,9 +39,9 @@ interface RouterValue {
 
 const RouterContext = createContext<RouterValue | null>(null);
 
-/** A tiny stack router: the app has four screens and Telegram's BackButton drives "back". */
+/** A tiny stack router: the app has a handful of screens and Telegram's BackButton drives "back". */
 export function RouterProvider({ children }: { children: ReactNode }) {
-  const [stack, setStack] = useState<Entry[]>([{ route: { name: 'list' }, scroll: 0 }]);
+  const [stack, setStack] = useState<Entry[]>([{ route: { name: 'list', section: 'games' }, scroll: 0 }]);
   const restoreTo = useRef<number | null>(null);
 
   const push = useCallback((route: Route) => {

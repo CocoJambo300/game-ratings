@@ -1,10 +1,10 @@
 import { averageScore, scoreOf } from './ratings';
-import type { Game, GameStatus, Session } from './types';
+import type { Game, GameStatus, ItemKind, Session } from './types';
 
 export type SortKey = 'finished' | 'average' | 'mine' | 'partner' | 'title';
 
 export const SORT_LABELS: Record<SortKey, string> = {
-  finished: 'По дате прохождения',
+  finished: 'По дате', // the exact wording depends on the section
   average: 'По средней оценке',
   mine: 'По моей оценке',
   partner: 'По оценке партнёра',
@@ -34,12 +34,14 @@ function isUnrated(game: Game, filter: UnratedFilter, session: Session): boolean
 
 export interface ListFilters {
   query: string;
+  /** Movies or series only; not used for games. */
+  kind: ItemKind | null;
   platform: string | null;
   status: GameStatus | null;
   unrated: UnratedFilter | null;
 }
 
-export const EMPTY_FILTERS: ListFilters = { query: '', platform: null, status: null, unrated: null };
+export const EMPTY_FILTERS: ListFilters = { query: '', kind: null, platform: null, status: null, unrated: null };
 
 function normalize(s: string): string {
   return s.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
@@ -50,6 +52,7 @@ export function filterGames(games: readonly Game[], filters: ListFilters, sessio
   return games.filter(
     (g) =>
       (!q || normalize(g.title).includes(q)) &&
+      (filters.kind === null || g.kind === filters.kind) &&
       (filters.platform === null || g.platform === filters.platform) &&
       (filters.status === null || g.status === filters.status) &&
       (filters.unrated === null || isUnrated(g, filters.unrated, session)),
@@ -96,7 +99,7 @@ export function knownPlatforms(games: readonly Game[], defaults: readonly string
   const seen = new Set(defaults);
   const extra: string[] = [];
   for (const g of games) {
-    if (!seen.has(g.platform)) {
+    if (g.platform && !seen.has(g.platform)) {
       seen.add(g.platform);
       extra.push(g.platform);
     }
@@ -106,5 +109,5 @@ export function knownPlatforms(games: readonly Game[], defaults: readonly string
 
 /** Platforms that occur in the list, for the filter. */
 export function usedPlatforms(games: readonly Game[]): string[] {
-  return [...new Set(games.map((g) => g.platform))].sort((a, b) => titleCollator.compare(a, b));
+  return [...new Set(games.map((g) => g.platform).filter(Boolean))].sort((a, b) => titleCollator.compare(a, b));
 }

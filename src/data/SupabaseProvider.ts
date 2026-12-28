@@ -1,4 +1,4 @@
-import type { Game, GameInput, RatingInput, Session, UploadedCover } from '../domain/types';
+import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
 import { blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
 import { AccessDeniedError, DataError } from './errors';
@@ -91,6 +91,10 @@ export class SupabaseProvider implements DataProvider {
 
   setMyRating(gameId: number, rating: RatingInput): Promise<Game> {
     return this.call<Game>('setMyRating', { gameId, rating });
+  }
+
+  setReaction(gameId: number, reaction: Reaction | null): Promise<Game> {
+    return this.call<Game>('setReaction', { gameId, reaction });
   }
 
   async uploadCover(image: Blob): Promise<UploadedCover> {

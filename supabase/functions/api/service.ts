@@ -3,14 +3,27 @@
 
 import { ApiError, rejectInvalid } from './errors.ts';
 import type { Session } from './members.ts';
-import { gameAddedText, gameDeletedText, gameUpdatedText, ratingText, type Notify } from './notify.ts';
+import { gameAddedText, gameDeletedText, gameUpdatedText, ratingText, reactionText, type Notify } from './notify.ts';
 import type { GameFields, GameRow, Repo } from './repo.ts';
-import { COVER_MIME, COVER_PATH_RE, LIMITS, parseGameInput, parseId, parseRatingInput, type GameValue } from './validate.ts';
+import {
+  COVER_MIME,
+  COVER_PATH_RE,
+  LIMITS,
+  REACTIONS,
+  parseGameInput,
+  parseId,
+  parseRatingInput,
+  type GameValue,
+  type ItemKind,
+} from './validate.ts';
+
+const NOT_FOUND_TEXT = 'Запись не найдена — возможно, её уже удалили';
 
 /** JSON shape of a game for the Mini App (src/domain/types.ts → Game). */
 export function gameDto(row: GameRow) {
   return {
     id: row.id,
+    kind: row.kind,
     title: row.title,
     platform: row.platform,
     finishedAt: row.finished_at,
@@ -26,6 +39,7 @@ export function gameDto(row: GameRow) {
       userId: r.user_id,
       score: r.score,
       comment: r.comment,
+      reaction: r.reaction,
       updatedAt: new Date(r.updated_at).toISOString(),
     })),
   };
@@ -33,6 +47,7 @@ export function gameDto(row: GameRow) {
 
 function toFields(v: GameValue): GameFields {
   return {
+    kind: v.kind,
     title: v.title,
     platform: v.platform,
     finished_at: v.finishedAt,
@@ -46,13 +61,13 @@ function toFields(v: GameValue): GameFields {
 
 function requireId(v: unknown): number {
   const id = parseId(v);
-  if (id === null) throw new ApiError('VALIDATION', 'Неверный id игры');
+  if (id === null) throw new ApiError('VALIDATION', 'Неверный id записи');
   return id;
 }
 
 async function loadGame(repo: Repo, id: number) {
   const row = await repo.getGame(id);
-  if (!row) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+  if (!row) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
   return gameDto(row);
 }
 
@@ -113,12 +128,12 @@ export async function handle(
 
     case 'updateGame': {
       const id = requireId(input.id);
-      const game = parseGameInput(input.game);
-      rejectInvalid(game.errors);
       const before = await repo.getGame(id);
-      if (!before) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      if (!before) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
+      const game = parseGameInput(input.game, before.kind as ItemKind);
+      rejectInvalid(game.errors);
       if (!(await repo.updateGame(id, toFields(game.value))))
-        throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+        throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
       if (before.cover_file_id && before.cover_file_id !== game.value.coverFileId) {
         await removeCoverQuietly(repo, before.cover_file_id);
       }
@@ -129,9 +144,9 @@ export async function handle(
     case 'deleteGame': {
       const id = requireId(input.id);
       const deleted = await repo.deleteGame(id);
-      if (!deleted) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      if (!deleted) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
       await removeCoverQuietly(repo, deleted.cover_file_id);
-      tellPartner(gameDeletedText(session.me.name, deleted.title));
+      tellPartner(gameDeletedText(session.me.name, deleted));
       return { deleted: true };
     }
 
@@ -141,10 +156,32 @@ export async function handle(
       const rating = parseRatingInput(input.rating);
       rejectInvalid(rating.errors);
       const before = await repo.getGame(gameId);
-      if (!before) throw new ApiError('NOT_FOUND', 'Игра не найдена — возможно, её уже удалили');
+      if (!before) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
       await repo.upsertRating(gameId, me, rating.value.score, rating.value.comment);
       const old = before.ratings.find((r) => r.user_id === me);
+      // Nothing is left to react to.
+      if (old?.reaction && rating.value.score === null && rating.value.comment === null) {
+        await repo.setReaction(gameId, me, null);
+      }
       tellPartner(ratingText(session.me.name, before.title, old, rating.value));
+      return loadGame(repo, gameId);
+    }
+
+    case 'setReaction': {
+      // Reactions go only to the partner's rating: there is no way to react to your own.
+      const gameId = requireId(input.gameId);
+      const reaction = input.reaction ?? null;
+      if (reaction !== null && (typeof reaction !== 'string' || !REACTIONS.includes(reaction)))
+        throw new ApiError('VALIDATION', 'Неизвестная реакция');
+      const before = await repo.getGame(gameId);
+      if (!before) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
+      const target = before.ratings.find((r) => r.user_id === session.partner.id);
+      if (!target || (target.score === null && target.comment === null))
+        throw new ApiError('VALIDATION', 'Пока не на что реагировать: оценки ещё нет');
+      if (!(await repo.setReaction(gameId, session.partner.id, reaction)))
+        throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
+      if (reaction !== null && reaction !== target.reaction)
+        tellPartner(reactionText(session.me.name, before.title, reaction, target.comment));
       return loadGame(repo, gameId);
     }
 

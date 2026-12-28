@@ -1,4 +1,4 @@
-import type { Game, GameInput, RatingInput, Session, UploadedCover } from '../domain/types';
+import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
 
 /**
  * The only way the UI talks to storage. Implementations:
@@ -26,6 +26,9 @@ export interface DataProvider {
 
   /** Sets the current user's own score and comment. Returns the updated game. */
   setMyRating(gameId: number, rating: RatingInput): Promise<Game>;
+
+  /** Sets (or removes, with null) the current user's reaction to the partner's rating. */
+  setReaction(gameId: number, reaction: Reaction | null): Promise<Game>;
 
   /** Stores an already compressed image and returns its ids. */
   uploadCover(image: Blob): Promise<UploadedCover>;

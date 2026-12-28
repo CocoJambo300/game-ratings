@@ -1,4 +1,4 @@
-import type { Game, GameInput, RatingInput, Session, UploadedCover } from '../domain/types';
+import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
 import { base64ToBlob, blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
 import { AccessDeniedError, DataError } from './errors';
@@ -41,6 +41,10 @@ function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> 
   });
 }
 
+/**
+ * Alternative backend, behind Supabase: `tgcloud/` knows neither «Кино» (`kind`)
+ * nor reactions yet.
+ */
 export class ServerlessProvider implements DataProvider {
   getSession(): Promise<Session> {
     return call<Session>('me');
@@ -64,6 +68,10 @@ export class ServerlessProvider implements DataProvider {
 
   setMyRating(gameId: number, rating: RatingInput): Promise<Game> {
     return call<Game>('setMyRating', { gameId, rating });
+  }
+
+  setReaction(_gameId: number, _reaction: Reaction | null): Promise<Game> {
+    return Promise.reject(new DataError('Реакции не поддерживаются этим сервером', 'UNSUPPORTED'));
   }
 
   async uploadCover(image: Blob): Promise<UploadedCover> {

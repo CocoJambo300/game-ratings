@@ -9,14 +9,14 @@ import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../data/errors';
 import { todayIso } from '../domain/format';
 import { knownPlatforms } from '../domain/list';
+import { CINEMA_KINDS, itemsOf, KIND_LABELS, SECTION_TEXT, sectionOf, type Section as SectionKey } from '../domain/sections';
 import { ratingOf } from '../domain/ratings';
 import {
-  DEFAULT_PLATFORMS,
   GAME_STATUSES,
-  STATUS_LABELS,
   type Game,
   type GameInput,
   type GameStatus,
+  type ItemKind,
 } from '../domain/types';
 import {
   LIMITS,
@@ -41,6 +41,7 @@ const COVER_MODES = [
 ] as const;
 
 interface FormState {
+  kind: ItemKind;
   title: string;
   platformChoice: string;
   customPlatform: string;
@@ -55,9 +56,10 @@ interface FormState {
   comment: string;
 }
 
-function initialState(game: Game | undefined, platforms: string[]): FormState {
+function initialState(game: Game | undefined, platforms: string[], section: SectionKey): FormState {
   if (!game) {
     return {
+      kind: section === 'games' ? 'game' : 'movie',
       title: '',
       platformChoice: '',
       customPlatform: '',
@@ -72,8 +74,10 @@ function initialState(game: Game | undefined, platforms: string[]): FormState {
       comment: '',
     };
   }
-  const known = platforms.includes(game.platform);
+  // An empty place is the «Не указано» option of the select.
+  const known = game.platform === '' || platforms.includes(game.platform);
   return {
+    kind: game.kind,
     title: game.title,
     platformChoice: known ? game.platform : OTHER,
     customPlatform: known ? '' : game.platform,
@@ -100,6 +104,7 @@ function toInput(f: FormState): GameInput {
   // The date and hours fields are hidden for a game that is only planned.
   const planned = f.status === 'planned';
   return normalizeGameInput({
+    kind: f.kind,
     title: f.title,
     platform: f.platformChoice === OTHER ? f.customPlatform : f.platformChoice,
     finishedAt: planned ? null : f.finishedAt || null,
@@ -111,7 +116,7 @@ function toInput(f: FormState): GameInput {
   });
 }
 
-export function GameForm({ id }: { id: number | null }) {
+export function GameForm({ id, section }: { id: number | null; section: SectionKey }) {
   const { games } = useStore();
   const { back } = useRouter();
   const game = id === null ? undefined : games.find((g) => g.id === id);
@@ -119,23 +124,27 @@ export function GameForm({ id }: { id: number | null }) {
   if (id !== null && !game) {
     return (
       <Screen onBack={back}>
-        <EmptyState icon="🗑️" title="Игра не найдена">
+        <EmptyState icon="🗑️" title="Запись не найдена">
           Возможно, её уже удалили.
         </EmptyState>
       </Screen>
     );
   }
-  return <GameFormView game={game} />;
+  return <GameFormView game={game} section={game ? sectionOf(game.kind) : section} />;
 }
 
-function GameFormView({ game }: { game: Game | undefined }) {
+function GameFormView({ game, section }: { game: Game | undefined; section: SectionKey }) {
   const store = useStore();
   const session = useSession();
   const { back, replace } = useRouter();
   const isNew = game === undefined;
+  const text = SECTION_TEXT[section];
 
-  const platforms = useMemo(() => knownPlatforms(store.games, DEFAULT_PLATFORMS), [store.games]);
-  const [initial] = useState(() => initialState(game, platforms));
+  const platforms = useMemo(
+    () => knownPlatforms(itemsOf(store.games, section), text.defaultPlatforms),
+    [store.games, section, text],
+  );
+  const [initial] = useState(() => initialState(game, platforms, section));
   const [form, setForm] = useState<FormState>(initial);
   const [errors, setErrors] = useState<FieldErrors<GameInput>>({});
   const [saving, setSaving] = useState(false);
@@ -182,7 +191,7 @@ function GameFormView({ game }: { game: Game | undefined }) {
   async function save() {
     const input = toInput(form);
     const found = validateGameInput(input);
-    if (form.platformChoice === OTHER && !form.customPlatform.trim()) found.platform = 'Введите название платформы';
+    if (form.platformChoice === OTHER && !form.customPlatform.trim()) found.platform = 'Введите название';
     if (form.coverMode === 'upload' && !form.coverFileId) found.coverFileId = 'Выберите картинку или другой вариант обложки';
     setErrors(found);
     if (hasErrors(found)) {
@@ -225,7 +234,7 @@ function GameFormView({ game }: { game: Game | undefined }) {
 
   return (
     <Screen
-      title={isNew ? 'Новая игра' : 'Редактирование'}
+      title={isNew ? text.newTitle : 'Редактирование'}
       onBack={handleBack}
       mainButton={{
         text: isNew ? 'Добавить' : 'Сохранить',
@@ -242,6 +251,17 @@ function GameFormView({ game }: { game: Game | undefined }) {
         }}
       >
         <Section>
+          {section === 'cinema' && (
+            <div className="field">
+              <Segmented<ItemKind>
+                ariaLabel="Фильм или сериал"
+                options={CINEMA_KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
+                value={form.kind}
+                onChange={(k) => set('kind', k)}
+              />
+            </div>
+          )}
+
           <label className="field">
             <span className="field-label">Название *</span>
             <input
@@ -249,28 +269,29 @@ function GameFormView({ game }: { game: Game | undefined }) {
               value={form.title}
               maxLength={LIMITS.title}
               onChange={(e) => set('title', e.target.value)}
-              placeholder="Например, Hollow Knight"
+              placeholder={text.titlePlaceholder}
               autoFocus={isNew}
             />
             <FieldError message={errors.title} />
           </label>
 
           <label className="field">
-            <span className="field-label">Платформа *</span>
+            <span className="field-label">{text.platformLabel}
+              {section === 'games' && ' *'}</span>
             <select
               className="select"
               value={form.platformChoice}
               onChange={(e) => set('platformChoice', e.target.value)}
             >
-              <option value="" disabled>
-                Выберите…
+              <option value="" disabled={section === 'games'}>
+                {section === 'games' ? 'Выберите…' : 'Не указано'}
               </option>
               {platforms.map((p) => (
                 <option key={p} value={p}>
                   {p}
                 </option>
               ))}
-              <option value={OTHER}>Другая…</option>
+              {text.otherPlatform && <option value={OTHER}>{text.otherPlatform}</option>}
             </select>
             {form.platformChoice === OTHER && (
               <input
@@ -278,7 +299,7 @@ function GameFormView({ game }: { game: Game | undefined }) {
                 value={form.customPlatform}
                 maxLength={LIMITS.platform}
                 onChange={(e) => set('customPlatform', e.target.value)}
-                placeholder="Название платформы"
+                placeholder={text.platformPlaceholder}
               />
             )}
             <FieldError message={errors.platform} />
@@ -288,7 +309,7 @@ function GameFormView({ game }: { game: Game | undefined }) {
             <span className="field-label">Статус</span>
             <Segmented<GameStatus>
               ariaLabel="Статус"
-              options={GAME_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+              options={GAME_STATUSES.map((s) => ({ value: s, label: text.statusLabels[s] }))}
               value={form.status}
               onChange={(s) =>
                 setForm((f) => ({
@@ -310,7 +331,7 @@ function GameFormView({ game }: { game: Game | undefined }) {
             <div className="field-row">
               <label className="field">
                 <span className="field-label">
-                  {form.status === 'playing' ? 'Дата (необязательно)' : 'Дата прохождения'}
+                  {form.status === 'playing' ? 'Дата (необязательно)' : text.finishedLabel}
                 </span>
                 <input
                   className="input"
@@ -397,7 +418,7 @@ function GameFormView({ game }: { game: Game | undefined }) {
             />
           </Section>
         ) : (
-          myExisting === null && <p className="hint footnote">Оценку можно поставить на странице игры.</p>
+          myExisting === null && <p className="hint footnote">Оценку можно поставить на странице записи.</p>
         )}
 
         <FieldError message={formError ?? undefined} />

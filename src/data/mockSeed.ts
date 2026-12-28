@@ -1,4 +1,4 @@
-import type { GameStatus } from '../domain/types';
+import type { GameStatus, ItemKind } from '../domain/types';
 
 /** Fake members for local development. Real ids/names live in the server config. */
 export const MOCK_MEMBERS = [
@@ -7,6 +7,8 @@ export const MOCK_MEMBERS = [
 ] as const;
 
 interface SeedGame {
+  /** 'game' when omitted. */
+  kind?: ItemKind;
   title: string;
   platform: string;
   finishedAt: string | null;
@@ -84,4 +86,27 @@ export const SEED_GAMES: SeedGame[] = [
     hours: 20,
     scores: [7, 8],
   },
+  { title: 'Okami HD', platform: 'PC', finishedAt: null, status: 'planned', hours: null, scores: [null, null] },
+  { title: 'Tunic', platform: 'Switch', finishedAt: null, status: 'planned', hours: null, scores: [null, null] },
+  {
+    kind: 'movie',
+    title: 'Интерстеллар',
+    platform: 'Кинотеатр',
+    finishedAt: '2026-11-08',
+    status: 'completed',
+    hours: 2.8,
+    scores: [10, 8],
+    comments: [null, 'Плакала в конце'],
+  },
+  {
+    kind: 'series',
+    title: 'Аркейн',
+    platform: 'Дома',
+    finishedAt: '2026-03-15',
+    status: 'completed',
+    hours: 12,
+    scores: [9, 9],
+  },
+  { kind: 'movie', title: 'Дюна', platform: '', finishedAt: null, status: 'planned', hours: null, scores: [null, null] },
+  { kind: 'series', title: 'Разделение', platform: '', finishedAt: null, status: 'planned', hours: null, scores: [null, null] },
 ];

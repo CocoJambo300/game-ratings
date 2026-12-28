@@ -50,7 +50,7 @@ export function validateGameInput(input: GameInput): FieldErrors<GameInput> {
   if (!input.title) e.title = 'Введите название';
   else if (input.title.length > LIMITS.title) e.title = `Не длиннее ${LIMITS.title} символов`;
 
-  if (!input.platform) e.platform = 'Выберите платформу';
+  if (!input.platform && input.kind === 'game') e.platform = 'Выберите платформу';
   else if (input.platform.length > LIMITS.platform)
     e.platform = `Не длиннее ${LIMITS.platform} символов`;
 

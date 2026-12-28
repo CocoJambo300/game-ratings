@@ -10,7 +10,8 @@ import {
 import type { DataProvider } from '../data/DataProvider';
 import { AccessDeniedError, errorMessage } from '../data/errors';
 import { EMPTY_FILTERS, type ListFilters, type SortKey } from '../domain/list';
-import type { Game, GameInput, RatingInput, Session, UploadedCover } from '../domain/types';
+import type { Section } from '../domain/sections';
+import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
 
 type LoadState =
   | { status: 'loading' }
@@ -27,13 +28,14 @@ interface StoreValue {
   updateGame(id: number, input: GameInput): Promise<Game>;
   deleteGame(id: number): Promise<void>;
   setMyRating(gameId: number, rating: RatingInput): Promise<Game>;
+  setReaction(gameId: number, reaction: Reaction | null): Promise<Game>;
   uploadCover(image: Blob): Promise<UploadedCover>;
   getCoverImage(fileId: string): Promise<Blob>;
   /** List screen preferences survive navigation between screens. */
   sort: SortKey;
   setSort(sort: SortKey): void;
-  filters: ListFilters;
-  setFilters(filters: ListFilters): void;
+  filters: Record<Section, ListFilters>;
+  setFilters(section: Section, filters: ListFilters): void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -51,7 +53,10 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
   const [session, setSession] = useState<Session | null>(null);
   const [games, setGames] = useState<Game[]>([]);
   const [sort, setSortState] = useState<SortKey>(readSort);
-  const [filters, setFilters] = useState<ListFilters>(EMPTY_FILTERS);
+  const [filters, setAllFilters] = useState<Record<Section, ListFilters>>({
+    games: EMPTY_FILTERS,
+    cinema: EMPTY_FILTERS,
+  });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -93,6 +98,10 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
     localStorage.setItem(SORT_KEY, s);
   }, []);
 
+  const setFilters = useCallback((section: Section, next: ListFilters) => {
+    setAllFilters((all) => ({ ...all, [section]: next }));
+  }, []);
+
   const value = useMemo<StoreValue>(
     () => ({
       load,
@@ -104,6 +113,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       deleteGame: (id) =>
         provider.deleteGame(id).then(() => setGames((list) => list.filter((g) => g.id !== id))),
       setMyRating: (gameId, rating) => provider.setMyRating(gameId, rating).then(upsert),
+      setReaction: (gameId, reaction) => provider.setReaction(gameId, reaction).then(upsert),
       uploadCover: (image) => provider.uploadCover(image),
       getCoverImage: (fileId) => provider.getCoverImage(fileId),
       sort,
@@ -111,7 +121,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       filters,
       setFilters,
     }),
-    [load, session, games, provider, upsert, sort, setSort, filters],
+    [load, session, games, provider, upsert, sort, setSort, filters, setFilters],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

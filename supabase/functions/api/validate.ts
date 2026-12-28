@@ -12,6 +12,12 @@ export const LIMITS = {
 export const STATUSES = ['completed', 'playing', 'planned', 'dropped'] as const;
 export type GameStatus = (typeof STATUSES)[number];
 
+export const KINDS = ['game', 'movie', 'series'] as const;
+export type ItemKind = (typeof KINDS)[number];
+
+/** Same set as REACTIONS in src/domain/types.ts. */
+export const REACTIONS: readonly string[] = ['❤️', '👍', '😂', '😮', '😢', '🔥', '👎'];
+
 export const COVER_MIME: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -24,6 +30,7 @@ export const COVER_PATH_RE = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 export type Errors = Record<string, string>;
 
 export interface GameValue {
+  kind: ItemKind;
   title: string;
   platform: string;
   finishedAt: string | null;
@@ -60,20 +67,24 @@ export function parseId(v: unknown): number | null {
   return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null;
 }
 
-export function parseGameInput(raw: unknown): { value: GameValue; errors: Errors } {
+/** `defaultKind` is used when the client does not send a kind (an app version opened before «Кино»). */
+export function parseGameInput(raw: unknown, defaultKind: ItemKind = 'game'): { value: GameValue; errors: Errors } {
   const g = asObject(raw);
   const errors: Errors = {};
+
+  const kind = (g.kind ?? defaultKind) as ItemKind;
+  if (!KINDS.includes(kind)) errors.kind = 'Неверный тип записи';
 
   const title = optString(g.title) ?? '';
   if (!title) errors.title = 'Введите название';
   else if (title.length > LIMITS.title) errors.title = `Название не длиннее ${LIMITS.title} символов`;
 
   const platform = optString(g.platform) ?? '';
-  if (!platform) errors.platform = 'Выберите платформу';
-  else if (platform.length > LIMITS.platform) errors.platform = `Платформа не длиннее ${LIMITS.platform} символов`;
+  if (!platform && kind === 'game') errors.platform = 'Выберите платформу';
+  else if (platform.length > LIMITS.platform) errors.platform = `${kind === 'game' ? 'Платформа' : 'Место просмотра'} не длиннее ${LIMITS.platform} символов`;
 
   const finishedAt = optString(g.finishedAt);
-  if (finishedAt !== null && !isValidDate(finishedAt)) errors.finishedAt = 'Неверная дата прохождения';
+  if (finishedAt !== null && !isValidDate(finishedAt)) errors.finishedAt = 'Неверная дата';
 
   const status = g.status as GameStatus;
   if (!STATUSES.includes(status)) errors.status = 'Неверный статус';
@@ -95,7 +106,7 @@ export function parseGameInput(raw: unknown): { value: GameValue; errors: Errors
   if (coverFileId !== null && !COVER_PATH_RE.test(coverFileId)) errors.coverFileId = 'Неверный идентификатор обложки';
   if (coverUrl !== null && coverFileId !== null) errors.coverUrl = 'Укажите либо ссылку, либо загруженную картинку';
 
-  return { value: { title, platform, finishedAt, status, hours, coverUrl, coverFileId }, errors };
+  return { value: { kind, title, platform, finishedAt, status, hours, coverUrl, coverFileId }, errors };
 }
 
 export function parseRatingInput(raw: unknown): { value: RatingValue; errors: Errors } {

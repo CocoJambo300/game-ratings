@@ -8,23 +8,12 @@ export type GameStatus = 'completed' | 'playing' | 'planned' | 'dropped';
 
 export const GAME_STATUSES: readonly GameStatus[] = ['completed', 'playing', 'planned', 'dropped'];
 
-export const STATUS_LABELS: Record<GameStatus, string> = {
-  completed: 'Пройдено',
-  playing: 'Проходим',
-  planned: 'Собираемся пройти',
-  dropped: 'Брошено',
-};
+/** «Кино» holds movies and series; everything else about an item works the same way. */
+export type ItemKind = 'game' | 'movie' | 'series';
 
-export const DEFAULT_PLATFORMS: readonly string[] = [
-  'Switch 2',
-  'Switch',
-  'PC',
-  'Steam Deck',
-  'PS5',
-  'PS4',
-  'Xbox Series',
-  'Mobile',
-];
+/** Same set as REACTIONS in supabase/functions/api/validate.ts. */
+export const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🔥', '👎'] as const;
+export type Reaction = (typeof REACTIONS)[number];
 
 export interface Member {
   id: UserId;
@@ -42,12 +31,17 @@ export interface Rating {
   /** Integer 1–10, or null when the user left only a comment. */
   score: number | null;
   comment: string | null;
+  /** Emoji the other member left on this rating. */
+  reaction: Reaction | null;
   updatedAt: string;
 }
 
+/** A game, a movie or a series (see `kind`). */
 export interface Game {
   id: number;
+  kind: ItemKind;
   title: string;
+  /** Platform of a game; where a movie or series was watched (may be empty). */
   platform: string;
   finishedAt: string | null;
   status: GameStatus;
@@ -67,6 +61,7 @@ export interface Game {
 
 /** Editable fields of a game. */
 export interface GameInput {
+  kind: ItemKind;
   title: string;
   platform: string;
   finishedAt: string | null;

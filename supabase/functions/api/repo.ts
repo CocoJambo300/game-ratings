@@ -6,11 +6,15 @@ export interface RatingRow {
   user_id: number;
   score: number | null;
   comment: string | null;
+  /** Emoji left by the other member. */
+  reaction: string | null;
   updated_at: string;
 }
 
 export interface GameRow {
   id: number;
+  /** 'game' | 'movie' | 'series' */
+  kind: string;
   title: string;
   platform: string;
   finished_at: string | null;
@@ -27,7 +31,7 @@ export interface GameRow {
 
 export type GameFields = Pick<
   GameRow,
-  'title' | 'platform' | 'finished_at' | 'status' | 'hours' | 'cover_url' | 'cover_file_id' | 'cover_thumb_file_id'
+  'kind' | 'title' | 'platform' | 'finished_at' | 'status' | 'hours' | 'cover_url' | 'cover_file_id' | 'cover_thumb_file_id'
 >;
 
 export interface Repo {
@@ -39,6 +43,8 @@ export interface Repo {
   /** Deletes the game (ratings go by ON DELETE CASCADE); returns the deleted row or null. */
   deleteGame(id: number): Promise<GameRow | null>;
   upsertRating(gameId: number, userId: number, score: number | null, comment: string | null): Promise<void>;
+  /** Sets the reaction on `userId`'s rating. Returns false if there is no such rating. */
+  setReaction(gameId: number, userId: number, reaction: string | null): Promise<boolean>;
 
   /** Stores an image in the private bucket under `path`. */
   uploadCover(path: string, bytes: Uint8Array, mime: string): Promise<void>;

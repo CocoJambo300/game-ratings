@@ -63,7 +63,7 @@ export function computeStats(games: readonly Game[], session: Session, topSize =
 
     const year = yearOf(game.finishedAt);
     years.set(year, (years.get(year) ?? 0) + 1);
-    platforms.set(game.platform, (platforms.get(game.platform) ?? 0) + 1);
+    if (game.platform) platforms.set(game.platform, (platforms.get(game.platform) ?? 0) + 1);
     totalHours += game.hours ?? 0;
 
     const mine = scoreOf(game, me);

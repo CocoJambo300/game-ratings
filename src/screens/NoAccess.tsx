@@ -8,7 +8,7 @@ export function NoAccess() {
     <div className="center-state full-height">
       <div className="state-icon">🔒</div>
       <p className="state-title">Нет доступа</p>
-      <p className="hint">Это личный список игр двух человек.</p>
+      <p className="hint">Это личный список игр и кино двух человек.</p>
       {userId !== undefined && (
         <p className="hint">
           Ваш Telegram ID: <code>{userId}</code>

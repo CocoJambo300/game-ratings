@@ -9,6 +9,17 @@ const STATUS_LABELS: Record<string, string> = {
   planned: 'Собираемся пройти',
   dropped: 'Брошено',
 };
+const CINEMA_STATUS_LABELS: Record<string, string> = {
+  completed: 'Посмотрели',
+  playing: 'Смотрим',
+  planned: 'Собираемся посмотреть',
+  dropped: 'Брошено',
+};
+const KIND_TEXT: Record<string, { icon: string; added: string; deleted: (title: string) => string }> = {
+  game: { icon: '🎮', added: 'новая игра в списке', deleted: (t) => `игра «${t}» удалена из списка` },
+  movie: { icon: '🎬', added: 'новый фильм в списке', deleted: (t) => `фильм «${t}» удалён из списка` },
+  series: { icon: '📺', added: 'новый сериал в списке', deleted: (t) => `сериал «${t}» удалён из списка` },
+};
 const COMMENT_MAX = 500;
 
 export type Notify = (chatId: number, text: string) => void;
@@ -19,9 +30,11 @@ export interface RatingValue {
 }
 
 const NO_RATING: RatingValue = { score: null, comment: null };
-type GameInfo = Pick<GameRow, 'title' | 'platform' | 'status'>;
+type GameInfo = Pick<GameRow, 'kind' | 'title' | 'platform' | 'status'>;
 
-const statusLabel = (status: string) => STATUS_LABELS[status] ?? status;
+const statusLabel = (kind: string, status: string) =>
+  (kind === 'game' ? STATUS_LABELS : CINEMA_STATUS_LABELS)[status] ?? status;
+const kindText = (kind: string) => KIND_TEXT[kind] ?? KIND_TEXT.game;
 
 function commentLine(comment: string): string {
   const chars = [...comment];
@@ -29,7 +42,9 @@ function commentLine(comment: string): string {
 }
 
 export function gameAddedText(author: string, game: GameInfo, rating: RatingValue | null): string {
-  const lines = [`🎮 ${author}: новая игра в списке`, `«${game.title}» · ${game.platform} · ${statusLabel(game.status)}`];
+  const { icon, added } = kindText(game.kind);
+  const details = [`«${game.title}»`, game.platform, statusLabel(game.kind, game.status)].filter(Boolean).join(' · ');
+  const lines = [`${icon} ${author}: ${added}`, details];
   if (rating?.score != null) lines.push(`⭐ Оценка: ${rating.score}/10`);
   if (rating?.comment) lines.push(commentLine(rating.comment));
   return lines.join('\n');
@@ -38,11 +53,11 @@ export function gameAddedText(author: string, game: GameInfo, rating: RatingValu
 /** Returns null when nothing worth a message has changed (small edits are silent). */
 export function gameUpdatedText(author: string, before: GameInfo, after: GameInfo): string | null {
   if (before.status === after.status) return null;
-  return `🔄 ${author}: «${after.title}»\nСтатус: ${statusLabel(before.status)} → ${statusLabel(after.status)}`;
+  return `🔄 ${author}: «${after.title}»\nСтатус: ${statusLabel(before.kind, before.status)} → ${statusLabel(after.kind, after.status)}`;
 }
 
-export function gameDeletedText(author: string, title: string): string {
-  return `🗑 ${author}: игра «${title}» удалена из списка`;
+export function gameDeletedText(author: string, game: Pick<GameRow, 'kind' | 'title'>): string {
+  return `🗑 ${author}: ${kindText(game.kind).deleted(game.title)}`;
 }
 
 /** Returns null when neither the score nor the comment has changed. */
@@ -57,6 +72,11 @@ export function ratingText(author: string, title: string, before: RatingValue | 
   return lines.length ? [`${author}: «${title}»`, ...lines].join('\n') : null;
 }
 
+export function reactionText(author: string, title: string, reaction: string, comment: string | null): string {
+  const head = `${reaction} ${author}: реакция на ${comment ? 'комментарий' : 'оценку'} к «${title}»`;
+  return comment ? `${head}\n${commentLine(comment)}` : head;
+}
+
 export async function sendNotification(botToken: string, webAppUrl: string, chatId: number, text: string): Promise<void> {
   try {
     const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
@@ -66,7 +86,7 @@ export async function sendNotification(botToken: string, webAppUrl: string, chat
         chat_id: chatId,
         text,
         ...(webAppUrl && {
-          reply_markup: { inline_keyboard: [[{ text: '🎮 Открыть игры', web_app: { url: webAppUrl } }]] },
+          reply_markup: { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: webAppUrl } }]] },
         }),
       }),
       signal: AbortSignal.timeout(10_000),

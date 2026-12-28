@@ -9,7 +9,7 @@ const BUCKET = 'covers';
 const SIGNED_URL_SECONDS = 24 * 60 * 60;
 
 const GAME_COLUMNS =
-  'id, title, platform, finished_at, status, hours, cover_url, cover_file_id, cover_thumb_file_id, created_by, created_at, updated_at, ratings (game_id, user_id, score, comment, updated_at)';
+  'id, kind, title, platform, finished_at, status, hours, cover_url, cover_file_id, cover_thumb_file_id, created_by, created_at, updated_at, ratings (game_id, user_id, score, comment, reaction, updated_at)';
 
 function fail(what: string, error: { message: string }): never {
   throw new Error(`${what}: ${error.message}`);
@@ -64,6 +64,17 @@ export function createSupabaseRepo(url: string, serviceKey: string): Repo {
         { onConflict: 'game_id,user_id' },
       );
       if (error) fail('upsertRating', error);
+    },
+
+    async setReaction(gameId, userId, reaction) {
+      const { data, error } = await db
+        .from('ratings')
+        .update({ reaction })
+        .eq('game_id', gameId)
+        .eq('user_id', userId)
+        .select('id');
+      if (error) fail('setReaction', error);
+      return (data ?? []).length > 0;
     },
 
     async uploadCover(path, bytes, mime) {

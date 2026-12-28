@@ -3,6 +3,7 @@ import type {
   GameInput,
   Rating,
   RatingInput,
+  Reaction,
   Session,
   UploadedCover,
   UserId,
@@ -50,6 +51,7 @@ function seedDb(): MockDb {
     const id = db.nextGameId++;
     db.games.push({
       id,
+      kind: s.kind ?? 'game',
       title: s.title,
       platform: s.platform,
       finishedAt: s.finishedAt,
@@ -66,7 +68,7 @@ function seedDb(): MockDb {
       const score = s.scores[i];
       const comment = s.comments?.[i] ?? null;
       if (score !== null || comment !== null) {
-        db.ratings.push({ gameId: id, userId: m.id, score, comment, updatedAt: now });
+        db.ratings.push({ gameId: id, userId: m.id, score, comment, reaction: null, updatedAt: now });
       }
     });
   }
@@ -124,13 +126,14 @@ export class MockProvider implements DataProvider {
   private assemble(db: MockDb, row: GameRow): Game {
     const ratings = db.ratings
       .filter((r) => r.gameId === row.id)
-      .map(({ gameId: _gameId, ...r }) => r);
-    return { ...row, ratings };
+      .map(({ gameId: _gameId, ...r }) => ({ ...r, reaction: r.reaction ?? null }));
+    // Data saved before «Кино» has no kind.
+    return { ...row, kind: row.kind ?? 'game', ratings };
   }
 
   private findGame(db: MockDb, id: number): GameRow {
     const row = db.games.find((g) => g.id === id);
-    if (!row) throw new DataError('Игра не найдена — возможно, её уже удалили', 'NOT_FOUND');
+    if (!row) throw new DataError('Запись не найдена — возможно, её уже удалили', 'NOT_FOUND');
     return row;
   }
 
@@ -147,8 +150,10 @@ export class MockProvider implements DataProvider {
     if (hasErrors(errors)) throw new DataError(Object.values(errors).join('; '), 'VALIDATION');
     const now = new Date().toISOString();
     const existing = db.ratings.find((r) => r.gameId === gameId && r.userId === this.meId);
-    if (existing) Object.assign(existing, rating, { updatedAt: now });
-    else db.ratings.push({ gameId, userId: this.meId, ...rating, updatedAt: now });
+    if (existing) {
+      Object.assign(existing, rating, { updatedAt: now });
+      if (rating.score === null && rating.comment === null) existing.reaction = null;
+    } else db.ratings.push({ gameId, userId: this.meId, ...rating, reaction: null, updatedAt: now });
   }
 
   async getSession(): Promise<Session> {
@@ -208,6 +213,18 @@ export class MockProvider implements DataProvider {
     const db = this.load();
     const row = this.findGame(db, gameId);
     this.writeRating(db, gameId, rating);
+    this.save(db);
+    return this.assemble(db, row);
+  }
+
+  async setReaction(gameId: number, reaction: Reaction | null): Promise<Game> {
+    await this.tick();
+    const db = this.load();
+    const row = this.findGame(db, gameId);
+    const target = db.ratings.find((r) => r.gameId === gameId && r.userId !== this.meId);
+    if (!target || (target.score === null && target.comment === null))
+      throw new DataError('Пока не на что реагировать: оценки ещё нет', 'VALIDATION');
+    target.reaction = reaction;
     this.save(db);
     return this.assemble(db, row);
   }

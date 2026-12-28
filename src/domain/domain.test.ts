@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { formatAverage, plural } from './format';
 import { EMPTY_FILTERS, filterGames, knownPlatforms, sortGames } from './list';
+import { pickRandom } from './pick';
 import { averageScore } from './ratings';
+import { itemsOf, statusLabel } from './sections';
 import { computeStats } from './stats';
 import type { Game, Session } from './types';
+import { computeYear, summaryYears } from './year';
 import { normalizeGameInput, validateGameInput, validateRatingInput } from './validate';
 
 const session: Session = { me: { id: 1, name: 'A' }, partner: { id: 2, name: 'B' } };
@@ -18,9 +21,10 @@ function game(p: Partial<Game> & { scores?: [number | null, number | null] }): G
     ] as const
   )
     .filter(([, s]) => s !== null)
-    .map(([userId, score]) => ({ userId, score, comment: null, updatedAt: '' }));
+    .map(([userId, score]) => ({ userId, score, comment: null, reaction: null, updatedAt: '' }));
   return {
     id: nextId++,
+    kind: 'game',
     title: 'Game',
     platform: 'PC',
     finishedAt: null,
@@ -146,6 +150,7 @@ describe('stats', () => {
 
 describe('validation', () => {
   const base = normalizeGameInput({
+    kind: 'game',
     title: '  Hades  ',
     platform: 'PC',
     finishedAt: '',
@@ -174,11 +179,82 @@ describe('validation', () => {
     expect(Object.keys(e).sort()).toEqual(['coverUrl', 'finishedAt', 'hours', 'title']);
   });
 
+  it('needs a platform for games only', () => {
+    expect(validateGameInput({ ...base, platform: '' }).platform).toBeDefined();
+    expect(validateGameInput({ ...base, kind: 'movie', platform: '' })).toEqual({});
+  });
+
   it('checks rating score range', () => {
     expect(validateRatingInput({ score: 0, comment: null }).score).toBeDefined();
     expect(validateRatingInput({ score: 7.5, comment: null }).score).toBeDefined();
     expect(validateRatingInput({ score: 10, comment: null })).toEqual({});
     expect(validateRatingInput({ score: null, comment: 'ok' })).toEqual({});
+  });
+});
+
+describe('sections', () => {
+  const items = [
+    game({ title: 'Hades' }),
+    game({ kind: 'movie', title: 'Дюна', platform: '', status: 'planned' }),
+    game({ kind: 'series', title: 'Аркейн', platform: 'Дома' }),
+  ];
+
+  it('splits the list and words statuses by kind', () => {
+    expect(itemsOf(items, 'games').map((g) => g.title)).toEqual(['Hades']);
+    expect(itemsOf(items, 'cinema').map((g) => g.title)).toEqual(['Дюна', 'Аркейн']);
+    expect(statusLabel(items[0])).toBe('Пройдено');
+    expect(statusLabel(items[1])).toBe('Собираемся посмотреть');
+  });
+
+  it('filters by kind and ignores an empty place', () => {
+    expect(filterGames(items, { ...EMPTY_FILTERS, kind: 'series' }, session)).toHaveLength(1);
+    expect(knownPlatforms(itemsOf(items, 'cinema'), [])).toEqual(['Дома']);
+    expect(computeStats([game({ kind: 'movie', platform: '' })], session).byPlatform).toEqual([]);
+  });
+});
+
+describe('pickRandom', () => {
+  const a = game({ title: 'a', status: 'planned' });
+  const b = game({ title: 'b', status: 'planned' });
+  const done = game({ title: 'done' });
+
+  it('chooses only planned items and covers all of them', () => {
+    expect(pickRandom([done, a, b], null, () => 0)?.title).toBe('a');
+    expect(pickRandom([done, a, b], null, () => 0.999)?.title).toBe('b');
+    expect(pickRandom([done])).toBeNull();
+  });
+
+  it('does not repeat the previous one unless it is the only option', () => {
+    for (const r of [0, 0.5, 0.999]) expect(pickRandom([a, b], a.id, () => r)?.title).toBe('b');
+    expect(pickRandom([a], a.id)?.title).toBe('a');
+  });
+});
+
+describe('year review', () => {
+  const list = [
+    game({ title: 'A', finishedAt: '2026-01-31', scores: [10, 9], hours: 10 }),
+    game({ title: 'B', finishedAt: '2026-03-01', scores: [3, 9], hours: 2.5 }),
+    game({ title: 'C', finishedAt: '2026-03-20', scores: [8, 8] }),
+    game({ title: 'D', finishedAt: '2026-05-01', status: 'dropped' }),
+    game({ title: 'old', finishedAt: '2025-12-31', scores: [10, 10] }),
+    game({ title: 'now', finishedAt: '2027-01-01', status: 'playing' }),
+    game({ title: 'undated', scores: [10, 10] }),
+  ];
+
+  it('lists only years with something finished', () => {
+    expect(summaryYears(list)).toEqual([2026, 2025]);
+  });
+
+  it('sums up one year', () => {
+    const y = computeYear(list, 2026, session);
+    expect(y).toMatchObject({ completed: 3, dropped: 1, hours: 12.5, sameScore: 1, bothScored: 3, myAverage: 7 });
+    expect(y.top.map((t) => t.game.title)).toEqual(['A', 'C', 'B']);
+    expect(y.biggestDisagreement?.game.title).toBe('B');
+    expect(y.busiestMonth).toEqual({ month: 2, count: 2 });
+  });
+
+  it('is empty for a year without data', () => {
+    expect(computeYear(list, 2020, session)).toMatchObject({ completed: 0, top: [], busiestMonth: null, myAverage: null });
   });
 });
 
