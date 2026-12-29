@@ -15,7 +15,7 @@ interface Flake {
   crystal: boolean;
 }
 
-/** White is invisible on light cards, so the light theme gets blue flakes. */
+/** White is barely visible on the light background, so the light theme gets blue flakes. */
 const FLAKE_COLOR: Record<Scheme, string> = { light: '#6fa3d0', dark: '#ffffff' };
 const SPRITE = 64;
 
@@ -67,7 +67,7 @@ function createFlake(index: number, width: number, height: number): Flake {
   };
 }
 
-/** Falling snow over the page. Never catches taps; stops while the app is hidden. */
+/** Falling snow behind the cards. Never catches taps; stops while the app is hidden. */
 export function Snow() {
   const ref = useRef<HTMLCanvasElement>(null);
 
