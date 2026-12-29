@@ -676,7 +676,7 @@ describe('limits, leaving, support', () => {
     db.games = Array.from({ length: games }, (_, i) => ({ id: i + 1000, group_id: 2, cover_file_id: i < covers ? `${i}.jpg` : null }));
   };
   const cover = '0b6f2b5e-6f0a-4c38-9a55-2f1d2f1c0a11.jpg';
-  const tooMany = { code: 'VALIDATION', message: expect.stringContaining('Настройки') };
+  const tooMany = { code: 'VALIDATION', message: expect.stringContaining('в настройках') };
 
   it('200 records for free, 1000 after 250 stars from the two of them', async () => {
     fill(199, 0);

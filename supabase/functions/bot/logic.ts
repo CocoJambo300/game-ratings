@@ -203,7 +203,7 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
     const me = { id: query.from.id, name: displayName(query.from) };
     const own = (await groups.list(me.id)).filter((g) => g.createdBy === me.id).length;
     if (own > 0 && newGroupStars > 0) {
-      await answer(`Ещё одна группа стоит ${newGroupStars} ⭐. Создать её можно в приложении: ⚙️ Настройки.`);
+      await answer(`Ещё одна группа стоит ${newGroupStars} ⭐. Создать её можно в настройках приложения.`);
       return;
     }
     const max = newGroupStars > 0 ? 1 : MAX_FREE_GROUPS;

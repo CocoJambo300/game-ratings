@@ -1,6 +1,7 @@
 import { useRouter } from '../app/router';
 import { useSections } from '../app/store';
 import { routeOf, type Tab } from '../app/tabs';
+import { GearIcon } from '../components/GearIcon';
 import { Segmented } from '../components/Segmented';
 import { SECTION_TEXT } from '../domain/sections';
 import { haptic } from '../telegram/webapp';
@@ -32,7 +33,7 @@ export function RootTabs({ current }: { current: Tab }) {
           open('settings');
         }}
       >
-        ⚙️
+        <GearIcon />
       </button>
     </div>
   );

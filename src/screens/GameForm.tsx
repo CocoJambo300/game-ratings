@@ -396,7 +396,7 @@ function GameFormView({ game, section }: { game: Game | undefined; section: Sect
               </button>
               {noRoomForCover && (
                 <p className="hint">
-                  Загружено уже {coverLimit} обложек. Добавьте эту ссылкой или увеличьте лимит: ⚙️ Настройки.
+                  Загружено уже {coverLimit} обложек. Добавьте эту ссылкой или увеличьте лимит в настройках (шестерёнка вверху).
                 </p>
               )}
               <FieldError message={errors.coverFileId} />
