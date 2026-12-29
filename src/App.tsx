@@ -1,3 +1,4 @@
+import { RootPager } from './app/RootPager';
 import { RouterProvider, useRouter } from './app/router';
 import { StoreProvider, useSections, useStore } from './app/store';
 import { ErrorView, Spinner } from './components/common';
@@ -74,7 +75,9 @@ function Main() {
   const sections = useSections();
   return (
     <RouterProvider start={sections[0]}>
-      <CurrentScreen />
+      <RootPager>
+        <CurrentScreen />
+      </RootPager>
     </RouterProvider>
   );
 }

@@ -78,6 +78,8 @@ body {
   min-height: 100vh;
   min-height: var(--tg-viewport-stable-height, 100vh);
   overscroll-behavior-y: none;
+  /* Sideways moves are swipes between screens: see app/RootPager.tsx. */
+  touch-action: pan-y;
 }
 
 button,
@@ -135,6 +137,11 @@ code {
 
 .screen-header .segmented {
   flex: 1;
+}
+
+/* The screen slides sideways here and must not widen the page. */
+.root-pager {
+  overflow-x: clip;
 }
 
 .root-tabs {
