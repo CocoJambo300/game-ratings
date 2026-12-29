@@ -29,12 +29,26 @@ export interface GameRow {
   ratings: RatingRow[];
 }
 
+export interface RepoLimits {
+  games: number;
+  covers: number;
+}
+
 export type GameFields = Pick<
   GameRow,
   'kind' | 'title' | 'platform' | 'finished_at' | 'status' | 'hours' | 'cover_url' | 'cover_file_id' | 'cover_thumb_file_id'
 >;
 
+/** Data of one group: records and covers of other groups do not exist for it. */
 export interface Repo {
+  readonly limits: RepoLimits;
+  countGames(): Promise<number>;
+  /** Records with an uploaded cover. */
+  countCovers(): Promise<number>;
+  /** Uploaded files, including those that were never attached to a record. */
+  countFiles(): Promise<number>;
+  /** Deletes files older than an hour that no record uses. */
+  removeUnusedFiles(): Promise<void>;
   listGames(): Promise<GameRow[]>;
   getGame(id: number): Promise<GameRow | null>;
   insertGame(fields: GameFields, createdBy: number): Promise<number>;

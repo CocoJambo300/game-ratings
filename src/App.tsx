@@ -2,12 +2,14 @@ import { RouterProvider, useRouter } from './app/router';
 import { StoreProvider, useStore } from './app/store';
 import { ErrorView, Spinner } from './components/common';
 import type { DataProvider } from './data/DataProvider';
+import { About } from './screens/About';
 import { GameDetails } from './screens/GameDetails';
 import { GameForm } from './screens/GameForm';
 import { GamesList } from './screens/GamesList';
 import { NoAccess } from './screens/NoAccess';
 import { Pick } from './screens/Pick';
 import { Stats } from './screens/Stats';
+import { Welcome } from './screens/Welcome';
 import { YearReview } from './screens/YearReview';
 import { SeasonDecor } from './season/SeasonDecor';
 import { tg } from './telegram/webapp';
@@ -23,6 +25,8 @@ function CurrentScreen() {
       return <Pick section={route.section} />;
     case 'year':
       return <YearReview year={route.year} />;
+    case 'about':
+      return <About />;
     case 'game':
       return <GameDetails key={route.id} id={route.id} />;
     case 'form':
@@ -37,8 +41,10 @@ function Gate() {
       return <Spinner label="Загружаем список…" />;
     case 'denied':
       return <NoAccess />;
+    case 'waiting':
+      return <Welcome key={load.access.status} access={load.access} />;
     case 'error': {
-      // Handy while setting up the allow-list: shows who is opening the app.
+      // Handy for finding out what went wrong for a particular person.
       const userId = tg?.initDataUnsafe.user?.id;
       return (
         <>

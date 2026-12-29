@@ -9,12 +9,14 @@
 // WEBAPP_URL (set by CI) is the button under the bot's notifications.
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
 
+import { createDb } from '../_shared/db.ts';
+import { createGroups, limitsOf } from '../_shared/groups.ts';
+import { createTelegram, openAppMarkup } from '../_shared/telegram.ts';
+import { dispatch } from './access.ts';
 import { ApiError } from './errors.ts';
 import { verifyInitData } from './initData.ts';
-import { parseAllowedUsers, sessionFor } from './members.ts';
-import { sendNotification } from './notify.ts';
-import { handle } from './service.ts';
-import { createSupabaseRepo } from './supabaseRepo.ts';
+import { parseAllowedUsers } from './members.ts';
+import { createSupabaseRepo, removeGroupCovers } from './supabaseRepo.ts';
 
 // Provided by the Supabase runtime: keeps background work alive after the response.
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
@@ -40,7 +42,8 @@ function errorResponse(e: ApiError): Response {
   return json(e.status, { ok: false, error: { code: e.code, message: e.message } });
 }
 
-const repo = createSupabaseRepo(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+const db = createDb();
+const groups = createGroups(db);
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
@@ -48,7 +51,7 @@ Deno.serve(async (req) => {
   // free project is never paused for inactivity. Returns no data.
   if (req.method === 'GET') {
     try {
-      await repo.listGames();
+      await groups.ping();
       return json(200, { ok: true });
     } catch (e) {
       console.error(e);
@@ -59,15 +62,10 @@ Deno.serve(async (req) => {
 
   try {
     const botToken = Deno.env.get('TELEGRAM_BOT_TOKEN');
-    const members = parseAllowedUsers(Deno.env.get('ALLOWED_USERS'));
     if (!botToken) throw new ApiError('NOT_CONFIGURED', 'Сервер не настроен: нет TELEGRAM_BOT_TOKEN');
 
     const user = await verifyInitData(req.headers.get('x-telegram-init-data') ?? '', botToken, INIT_DATA_MAX_AGE);
     if (!user) throw new ApiError('UNAUTHORIZED', 'Откройте приложение заново из Telegram');
-
-    if (!members) throw new ApiError('NOT_CONFIGURED', 'Сервер не настроен: заполните ALLOWED_USERS');
-    const session = sessionFor(members, user.id);
-    if (!session) throw new ApiError('FORBIDDEN', 'Нет доступа');
 
     let body: { action?: unknown; input?: unknown };
     try {
@@ -81,9 +79,23 @@ Deno.serve(async (req) => {
         ? (body.input as Record<string, unknown>)
         : {};
 
-    const notify = (chatId: number, text: string) =>
-      EdgeRuntime.waitUntil(sendNotification(botToken, Deno.env.get('WEBAPP_URL') ?? '', chatId, text));
-    const result = await handle(body.action, input, session, repo, notify);
+    const telegram = createTelegram(botToken);
+    const webAppUrl = Deno.env.get('WEBAPP_URL') ?? '';
+    const result = await dispatch(body.action, input, user, {
+      groups,
+      repoFor: (group) => createSupabaseRepo(db, group, limitsOf(group)),
+      owners: parseAllowedUsers(Deno.env.get('ALLOWED_USERS')),
+      telegram,
+      notify: (chatId, text) =>
+        EdgeRuntime.waitUntil(
+          telegram('sendMessage', {
+            chat_id: chatId,
+            text,
+            ...(webAppUrl && { reply_markup: openAppMarkup(webAppUrl) }),
+          }),
+        ),
+      removeCovers: (groupId) => removeGroupCovers(db, groupId),
+    });
     return json(200, { ok: true, result });
   } catch (e) {
     if (e instanceof ApiError) return errorResponse(e);

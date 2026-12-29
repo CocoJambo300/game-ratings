@@ -1,3 +1,4 @@
+import { FREE_LIMITS, type Access } from '../domain/access';
 import type {
   Game,
   GameInput,
@@ -40,6 +41,8 @@ export interface MockOptions {
   meId?: UserId;
   /** Simulate a user who is not on the allow-list. */
   denied?: boolean;
+  /** Which step of getting access to show. */
+  access?: Access['status'];
   /** Artificial latency, ms. */
   latency?: number;
 }
@@ -88,11 +91,13 @@ export class MockProvider implements DataProvider {
   private readonly meId: UserId;
   private readonly denied: boolean;
   private readonly latency: number;
+  private access: Access['status'];
 
   constructor(options: MockOptions = {}) {
     this.meId = options.meId === 2 ? 2 : 1;
     this.denied = options.denied ?? false;
     this.latency = options.latency ?? 250;
+    this.access = options.access ?? 'ready';
   }
 
   /** Drops all local data and restores the seed list. */
@@ -156,11 +161,34 @@ export class MockProvider implements DataProvider {
     } else db.ratings.push({ gameId, userId: this.meId, ...rating, reaction: null, updatedAt: now });
   }
 
-  async getSession(): Promise<Session> {
+  private async session(): Promise<Session> {
     await this.tick();
     const me = MOCK_MEMBERS.find((m) => m.id === this.meId)!;
     const partner = MOCK_MEMBERS.find((m) => m.id !== this.meId)!;
     return { me: { ...me }, partner: { ...partner } };
+  }
+
+  async getAccess(): Promise<Access> {
+    if (this.access === 'ready')
+      return { status: 'ready', session: await this.session(), canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS };
+    await this.tick();
+    if (this.access === 'invite')
+      return { status: 'invite', link: `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}` };
+    return { status: this.access };
+  }
+
+  requestAccess(): Promise<Access> {
+    this.access = 'pending';
+    return this.getAccess();
+  }
+
+  leaveGroup(): Promise<Access> {
+    this.access = 'none';
+    return this.getAccess();
+  }
+
+  createSupportLink(): Promise<string> {
+    return Promise.reject(new DataError('Звёзды работают только внутри Telegram', 'UNSUPPORTED'));
   }
 
   async listGames(): Promise<Game[]> {

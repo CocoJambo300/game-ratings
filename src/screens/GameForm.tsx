@@ -6,6 +6,7 @@ import { EmptyState, FieldError, Section } from '../components/common';
 import { Screen } from '../components/Screen';
 import { ScoreInput } from '../components/Score';
 import { Segmented } from '../components/Segmented';
+import { uploadedCovers } from '../domain/access';
 import { errorMessage } from '../data/errors';
 import { hoursToField, parseHours, todayIso } from '../domain/format';
 import { knownPlatforms } from '../domain/list';
@@ -223,6 +224,9 @@ function GameFormView({ game, section }: { game: Game | undefined; section: Sect
     coverThumbFileId: null,
   };
   const showPreview = preview.coverUrl !== null || preview.coverFileId !== null;
+  // Replacing an uploaded cover takes no extra room.
+  const coverLimit = store.access?.limits.covers ?? Infinity;
+  const noRoomForCover = !game?.coverFileId && uploadedCovers(store.games) >= coverLimit;
   const myExisting = game ? ratingOf(game, session.me.id) : null;
 
   return (
@@ -385,11 +389,16 @@ function GameFormView({ game, section }: { game: Game | undefined; section: Sect
               <button
                 type="button"
                 className="btn btn-secondary btn-block"
-                disabled={uploading}
+                disabled={uploading || noRoomForCover}
                 onClick={() => fileInput.current?.click()}
               >
                 {uploading ? 'Загружаем…' : form.coverFileId ? 'Выбрать другую картинку' : 'Выбрать картинку'}
               </button>
+              {noRoomForCover && (
+                <p className="hint">
+                  Загружено уже {coverLimit} обложек. Добавьте эту ссылкой или увеличьте лимит: Статистика → О приложении.
+                </p>
+              )}
               <FieldError message={errors.coverFileId} />
             </div>
           )}

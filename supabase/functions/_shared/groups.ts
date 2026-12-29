@@ -1,0 +1,156 @@
+// Who belongs to which group. A group is a couple with its own list; a new one
+// works only after the owner of the app has approved the request.
+
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import type { Member } from '../api/members.ts';
+
+export const BOT_USERNAME = 'ratings_GE_bot';
+
+export type GroupStatus = 'pending' | 'approved' | 'rejected';
+export type JoinResult = 'ok' | 'invalid' | 'already' | 'busy';
+
+export interface Group {
+  id: number;
+  status: GroupStatus;
+  /** The original list of the owner and their partner (ALLOWED_USERS). */
+  home: boolean;
+  inviteCode: string | null;
+  members: Member[];
+  /** Total support of the couple in Telegram Stars. */
+  stars: number;
+}
+
+export interface Limits {
+  games: number;
+  /** Uploaded pictures only: covers given as a link are not limited. */
+  covers: number;
+}
+
+/** This much support in total raises the limits for good. */
+export const PLUS_STARS = 250;
+export const FREE_LIMITS: Limits = { games: 200, covers: 100 };
+export const PLUS_LIMITS: Limits = { games: 1000, covers: 500 };
+
+export function hasPlus(group: Pick<Group, 'home' | 'stars'>): boolean {
+  return group.home || group.stars >= PLUS_STARS;
+}
+
+export function limitsOf(group: Pick<Group, 'home' | 'stars'>): Limits {
+  return hasPlus(group) ? PLUS_LIMITS : FREE_LIMITS;
+}
+
+export interface Groups {
+  find(userId: number): Promise<Group | null>;
+  /** Adds the two ALLOWED_USERS to the home group (safe to repeat). */
+  ensureHome(members: [Member, Member]): Promise<void>;
+  /** Id of the new pending group, or null if the person already has one. */
+  request(user: Member): Promise<number | null>;
+  /** The approved/rejected group, or null if it is no longer pending. */
+  decide(groupId: number, approve: boolean): Promise<Group | null>;
+  findByInvite(code: string): Promise<Group | null>;
+  join(code: string, user: Member): Promise<JoinResult>;
+  leave(userId: number): Promise<{ groupId: number; deleted: boolean } | null>;
+  /** Returns false if this payment has already been counted. */
+  recordPayment(chargeId: string, userId: number, stars: number): Promise<boolean>;
+  /** Cheap query for the keep-alive ping. */
+  ping(): Promise<void>;
+}
+
+export function inviteLink(code: string): string {
+  return `https://t.me/${BOT_USERNAME}?start=${code}`;
+}
+
+export function displayName(user: { first_name?: string }): string {
+  return [...(user.first_name ?? '').trim()].slice(0, 32).join('') || 'Без имени';
+}
+
+const COLUMNS = 'id, status, home, invite_code, members (user_id, name, slot), payments (stars)';
+
+interface Row {
+  id: number;
+  status: GroupStatus;
+  home: boolean;
+  invite_code: string | null;
+  members: { user_id: number; name: string; slot: number }[];
+  payments: { stars: number }[];
+}
+
+function toGroup(row: Row): Group {
+  return {
+    id: row.id,
+    status: row.status,
+    home: row.home,
+    inviteCode: row.invite_code,
+    members: [...row.members].sort((a, b) => a.slot - b.slot).map((m) => ({ id: m.user_id, name: m.name })),
+    stars: row.payments.reduce((sum, p) => sum + p.stars, 0),
+  };
+}
+
+export function createGroups(db: SupabaseClient): Groups {
+  const check = (what: string, error: { message: string } | null) => {
+    if (error) throw new Error(`${what}: ${error.message}`);
+  };
+  const one = async (column: 'id' | 'invite_code', value: number | string) => {
+    const { data, error } = await db.from('groups').select(COLUMNS).eq(column, value).maybeSingle();
+    check('group', error);
+    return data ? toGroup(data as unknown as Row) : null;
+  };
+
+  return {
+    async find(userId) {
+      const { data, error } = await db.from('members').select('group_id').eq('user_id', userId).maybeSingle();
+      check('member', error);
+      return data ? one('id', (data as { group_id: number }).group_id) : null;
+    },
+    async ensureHome(members) {
+      const { data, error } = await db.from('groups').select('id').eq('home', true).single();
+      check('home', error);
+      const group_id = (data as { id: number }).id;
+      const rows = members.map((m, i) => ({ user_id: m.id, group_id, slot: i + 1, name: m.name }));
+      const res = await db.from('members').upsert(rows, { onConflict: 'user_id', ignoreDuplicates: true });
+      check('ensureHome', res.error);
+    },
+    async request(user) {
+      const { data, error } = await db.rpc('request_group', { p_user: user.id, p_name: user.name });
+      check('request_group', error);
+      return data as number | null;
+    },
+    async decide(groupId, approve) {
+      const { data, error } = await db
+        .from('groups')
+        .update({
+          status: approve ? 'approved' : 'rejected',
+          invite_code: approve ? crypto.randomUUID().replaceAll('-', '') : null,
+        })
+        .eq('id', groupId)
+        .eq('status', 'pending')
+        .select('id');
+      check('decide', error);
+      return (data ?? []).length > 0 ? one('id', groupId) : null;
+    },
+    async findByInvite(code) {
+      const group = await one('invite_code', code);
+      return group?.status === 'approved' ? group : null;
+    },
+    async join(code, user) {
+      const { data, error } = await db.rpc('join_group', { p_code: code, p_user: user.id, p_name: user.name });
+      check('join_group', error);
+      return data as JoinResult;
+    },
+    async leave(userId) {
+      const { data, error } = await db.rpc('leave_group', { p_user: userId });
+      check('leave_group', error);
+      const res = data as { group_id: number; deleted: boolean } | null;
+      return res && { groupId: res.group_id, deleted: res.deleted };
+    },
+    async recordPayment(chargeId, userId, stars) {
+      const { data, error } = await db.rpc('record_payment', { p_charge: chargeId, p_user: userId, p_stars: stars });
+      check('record_payment', error);
+      return data as boolean;
+    },
+    async ping() {
+      const { error } = await db.from('groups').select('id').limit(1);
+      check('ping', error);
+    },
+  };
+}

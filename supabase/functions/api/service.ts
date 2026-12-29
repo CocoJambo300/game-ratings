@@ -88,6 +88,19 @@ export function decodeBase64(data: string): Uint8Array {
   return bytes;
 }
 
+/** Uploaded files that may exist beyond the limit: chosen in the form but not saved yet. */
+const SPARE_FILES = 50;
+
+const LIMIT_HINT = 'Как увеличить: Статистика → О приложении.';
+
+async function requireRoomForCover(repo: Repo): Promise<void> {
+  if ((await repo.countCovers()) >= repo.limits.covers)
+    throw new ApiError(
+      'VALIDATION',
+      `Загруженных обложек уже ${repo.limits.covers}. Добавьте обложку ссылкой. ${LIMIT_HINT}`,
+    );
+}
+
 type Input = Record<string, unknown>;
 
 export async function handle(
@@ -118,6 +131,9 @@ export async function handle(
         rating = parseRatingInput(input.myRating);
         rejectInvalid(rating.errors);
       }
+      if ((await repo.countGames()) >= repo.limits.games)
+        throw new ApiError('VALIDATION', `В списке уже ${repo.limits.games} записей. ${LIMIT_HINT}`);
+      if (game.value.coverFileId) await requireRoomForCover(repo);
       const id = await repo.insertGame(toFields(game.value), me);
       if (rating && (rating.value.score !== null || rating.value.comment !== null)) {
         await repo.upsertRating(id, me, rating.value.score, rating.value.comment);
@@ -132,6 +148,8 @@ export async function handle(
       if (!before) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
       const game = parseGameInput(input.game, before.kind as ItemKind);
       rejectInvalid(game.errors);
+      // Replacing an uploaded cover takes no extra room.
+      if (game.value.coverFileId && !before.cover_file_id) await requireRoomForCover(repo);
       if (!(await repo.updateGame(id, toFields(game.value))))
         throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
       if (before.cover_file_id && before.cover_file_id !== game.value.coverFileId) {
@@ -199,6 +217,12 @@ export async function handle(
         bytes = decodeBase64(input.data);
       } catch {
         throw new ApiError('VALIDATION', 'Повреждённая картинка');
+      }
+      const maxFiles = repo.limits.covers + SPARE_FILES;
+      if ((await repo.countFiles()) >= maxFiles) {
+        await repo.removeUnusedFiles();
+        if ((await repo.countFiles()) >= maxFiles)
+          throw new ApiError('VALIDATION', 'Слишком много загрузок подряд. Попробуйте через час или добавьте ссылку.');
       }
       const path = `${newId()}.${ext}`;
       await repo.uploadCover(path, bytes, mime);

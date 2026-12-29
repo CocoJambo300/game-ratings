@@ -1,0 +1,103 @@
+import { useState } from 'react';
+import { useRouter } from '../app/router';
+import { useSession, useStore } from '../app/store';
+import { FieldError, Section } from '../components/common';
+import { Privacy } from '../components/Privacy';
+import { Screen } from '../components/Screen';
+import { errorMessage } from '../data/errors';
+import { PLUS_LIMITS, PLUS_STARS, SUPPORT_STARS, uploadedCovers } from '../domain/access';
+import { alertDialog, confirmDialog, haptic, payInvoice } from '../telegram/webapp';
+
+export function About() {
+  const { back } = useRouter();
+  const { access, games, refreshAccess, leaveGroup, createSupportLink } = useStore();
+  const session = useSession();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function support(stars: number) {
+    setBusy(true);
+    setError(null);
+    try {
+      const before = access?.stars ?? 0;
+      if ((await payInvoice(await createSupportLink(stars))) !== 'paid') return;
+      haptic.success();
+      // The bot learns about the payment on its own, usually within a second or two.
+      for (let i = 0; i < 5; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const fresh = await refreshAccess().catch(() => null);
+        if (fresh && fresh.stars > before) return;
+      }
+    } catch (e) {
+      haptic.error();
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function leave() {
+    haptic.warning();
+    const ok = await confirmDialog(
+      `Выйти из общего списка? Ваши оценки и комментарии удалятся, записи останутся у партнёра (${session.partner.name}). Это нельзя отменить.`,
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await leaveGroup();
+    } catch (e) {
+      haptic.error();
+      setBusy(false);
+      await alertDialog(errorMessage(e));
+    }
+  }
+
+  return (
+    <Screen title="О приложении" onBack={back}>
+      {access && (
+        <Section title="Место в списке">
+          <div className="fact">
+            <span>Записи</span>
+            <span className="fact-value">
+              {games.length} из {access.limits.games}
+            </span>
+          </div>
+          <div className="fact">
+            <span>Загруженные обложки</span>
+            <span className="fact-value">
+              {uploadedCovers(games)} из {access.limits.covers}
+            </span>
+          </div>
+          <div className="fact">
+            <span>Обложки ссылкой</span>
+            <span className="fact-value">без лимита</span>
+          </div>
+        </Section>
+      )}
+      <Section title="Поддержать автора">
+        <p className="hint about-text">
+          {access?.plus
+            ? 'Лимиты вашего списка уже увеличены. Поддержать автора звёздами Telegram можно и просто так.'
+            : `Когда вы вдвоём наберёте ${PLUS_STARS} звёзд, лимиты вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек, навсегда. Можно частями.`}
+          {access !== null && access.stars > 0 && <> Уже отправлено: {access.stars} ⭐</>}
+        </p>
+        <div className="support-options">
+          {SUPPORT_STARS.map((n) => (
+            <button key={n} type="button" className="btn btn-secondary" disabled={busy} onClick={() => void support(n)}>
+              ⭐ {n}
+            </button>
+          ))}
+        </div>
+        <FieldError message={error ?? undefined} />
+      </Section>
+      <Section title="Данные">
+        <Privacy />
+      </Section>
+      {access?.canLeave && (
+        <button type="button" className="btn btn-destructive btn-block" disabled={busy} onClick={() => void leave()}>
+          Выйти из общего списка
+        </button>
+      )}
+    </Screen>
+  );
+}

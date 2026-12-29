@@ -1,3 +1,4 @@
+import { PLUS_LIMITS, type Access } from '../domain/access';
 import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
 import { base64ToBlob, blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
@@ -43,11 +44,24 @@ function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> 
 
 /**
  * Alternative backend, behind Supabase: `tgcloud/` knows neither «Кино» (`kind`)
- * nor reactions yet.
+ * nor reactions nor groups yet.
  */
 export class ServerlessProvider implements DataProvider {
-  getSession(): Promise<Session> {
-    return call<Session>('me');
+  async getAccess(): Promise<Access> {
+    const session = await call<Session>('me');
+    return { status: 'ready', session, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS };
+  }
+
+  requestAccess(): Promise<Access> {
+    return Promise.reject(new DataError('Заявки не поддерживаются этим сервером', 'UNSUPPORTED'));
+  }
+
+  leaveGroup(): Promise<Access> {
+    return Promise.reject(new DataError('Выход не поддерживается этим сервером', 'UNSUPPORTED'));
+  }
+
+  createSupportLink(): Promise<string> {
+    return Promise.reject(new DataError('Поддержка недоступна на этом сервере', 'UNSUPPORTED'));
   }
 
   listGames(): Promise<Game[]> {

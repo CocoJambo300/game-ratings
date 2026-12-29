@@ -76,25 +76,3 @@ export function reactionText(author: string, title: string, reaction: string, co
   const head = `${reaction} ${author}: реакция на ${comment ? 'комментарий' : 'оценку'} к «${title}»`;
   return comment ? `${head}\n${commentLine(comment)}` : head;
 }
-
-export async function sendNotification(botToken: string, webAppUrl: string, chatId: number, text: string): Promise<void> {
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        ...(webAppUrl && {
-          reply_markup: { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: webAppUrl } }]] },
-        }),
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    // 403: the member has never started the bot or has blocked it.
-    if (!res.ok) console.warn('notification failed', res.status);
-  } catch (e) {
-    // The error text may contain the URL with the bot token: log only its name.
-    console.warn('notification failed', e instanceof Error ? e.name : 'unknown');
-  }
-}

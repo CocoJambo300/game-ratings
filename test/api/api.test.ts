@@ -77,6 +77,17 @@ class MemoryRepo implements Repo {
   covers = new Map<string, Uint8Array>();
   private nextId = 1;
 
+  limits = { games: 200, covers: 100 };
+  async countFiles() {
+    return this.covers.size;
+  }
+  async removeUnusedFiles() {}
+  async countGames() {
+    return this.games.length;
+  }
+  async countCovers() {
+    return this.covers.size;
+  }
   async listGames() {
     return structuredClone(this.games);
   }

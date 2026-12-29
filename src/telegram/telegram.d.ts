@@ -99,6 +99,8 @@ declare global {
     showAlert(message: string, callback?: () => void): void;
     showConfirm(message: string, callback?: (ok: boolean) => void): void;
     openLink(url: string): void;
+    openTelegramLink(url: string): void;
+    openInvoice(url: string, callback?: (status: string) => void): void;
     onEvent(event: string, handler: () => void): void;
     offEvent(event: string, handler: () => void): void;
     BackButton: TgBackButton;

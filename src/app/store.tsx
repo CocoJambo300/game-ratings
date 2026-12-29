@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { Access, ReadyAccess } from '../domain/access';
 import type { DataProvider } from '../data/DataProvider';
 import { AccessDeniedError, errorMessage } from '../data/errors';
 import { EMPTY_FILTERS, type ListFilters, type SortKey } from '../domain/list';
@@ -17,11 +18,20 @@ type LoadState =
   | { status: 'loading' }
   | { status: 'denied' }
   | { status: 'error'; message: string }
+  /** No shared list yet: see Welcome. */
+  | { status: 'waiting'; access: Exclude<Access, { status: 'ready' }> }
   | { status: 'ready' };
 
 interface StoreValue {
   load: LoadState;
   session: Session | null;
+  /** Limits, support and so on; null until the app has loaded. */
+  access: ReadyAccess | null;
+  /** Asks the server for the limits again (after a payment). */
+  refreshAccess(): Promise<ReadyAccess | null>;
+  requestAccess(): Promise<void>;
+  leaveGroup(): Promise<void>;
+  createSupportLink(stars: number): Promise<string>;
   games: Game[];
   reload(): void;
   createGame(input: GameInput, myRating: RatingInput | null): Promise<Game>;
@@ -51,6 +61,7 @@ function readSort(): SortKey {
 export function StoreProvider({ provider, children }: { provider: DataProvider; children: ReactNode }) {
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
   const [session, setSession] = useState<Session | null>(null);
+  const [access, setAccess] = useState<ReadyAccess | null>(null);
   const [games, setGames] = useState<Game[]>([]);
   const [sort, setSortState] = useState<SortKey>(readSort);
   const [filters, setAllFilters] = useState<Record<Section, ListFilters>>({
@@ -62,11 +73,21 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
   useEffect(() => {
     let cancelled = false;
     setLoad({ status: 'loading' });
-    Promise.all([provider.getSession(), provider.listGames()])
-      .then(([s, list]) => {
+    // Asked together to open faster; the list is refused while there is no group.
+    const list = provider.listGames();
+    list.catch(() => {});
+    provider
+      .getAccess()
+      .then(async (access) => {
+        if (access.status !== 'ready') {
+          if (!cancelled) setLoad({ status: 'waiting', access });
+          return;
+        }
+        const loaded = await list;
         if (cancelled) return;
-        setSession(s);
-        setGames(list);
+        setSession(access.session);
+        setAccess(access);
+        setGames(loaded);
         setLoad({ status: 'ready' });
       })
       .catch((e: unknown) => {
@@ -102,10 +123,26 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
     setAllFilters((all) => ({ ...all, [section]: next }));
   }, []);
 
+  /** After a request or leaving: either a new waiting step or a fresh load. */
+  const applyAccess = useCallback((access: Access) => {
+    if (access.status === 'ready') setAttempt((n) => n + 1);
+    else setLoad({ status: 'waiting', access });
+  }, []);
+
   const value = useMemo<StoreValue>(
     () => ({
       load,
       session,
+      access,
+      refreshAccess: async () => {
+        const fresh = await provider.getAccess();
+        if (fresh.status !== 'ready') return null;
+        setAccess(fresh);
+        return fresh;
+      },
+      requestAccess: () => provider.requestAccess().then(applyAccess),
+      leaveGroup: () => provider.leaveGroup().then(applyAccess),
+      createSupportLink: (stars) => provider.createSupportLink(stars),
       games,
       reload: () => setAttempt((n) => n + 1),
       createGame: (input, rating) => provider.createGame(input, rating).then(upsert),
@@ -121,7 +158,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       filters,
       setFilters,
     }),
-    [load, session, games, provider, upsert, sort, setSort, filters, setFilters],
+    [load, session, access, games, provider, applyAccess, upsert, sort, setSort, filters, setFilters],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

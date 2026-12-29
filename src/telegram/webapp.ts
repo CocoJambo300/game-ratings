@@ -118,3 +118,18 @@ export function openExternal(url: string): void {
   if (inTelegram) tg!.openLink(url);
   else window.open(url, '_blank', 'noopener');
 }
+
+/** Opens a t.me link inside Telegram. */
+export function openTelegram(url: string): void {
+  if (versionAtLeast('6.1')) tg!.openTelegramLink(url);
+  else openExternal(url);
+}
+
+/** Resolves with Telegram's status: 'paid', 'cancelled', 'failed' or 'pending'. */
+export function payInvoice(url: string): Promise<string> {
+  if (!versionAtLeast('6.1')) {
+    openExternal(url);
+    return Promise.resolve('pending');
+  }
+  return new Promise((resolve) => tg!.openInvoice(url, resolve));
+}

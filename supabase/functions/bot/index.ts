@@ -1,25 +1,29 @@
-// Telegram webhook for @ratings_GE_bot: answers any message with a big
-// "open the app" button under the bot's reply.
+// Telegram webhook for @ratings_GE_bot: opens the app, approves requests,
+// accepts invitations and Stars payments (see logic.ts).
 //
 // Telegram signs each webhook call with the secret_token given to setWebhook
 // (header X-Telegram-Bot-Api-Secret-Token). CI sets it to sha256(bot token),
 // so no extra secret is needed and only Telegram can call this function.
 
+import { createDb } from '../_shared/db.ts';
+import { createGroups } from '../_shared/groups.ts';
+import { createTelegram } from '../_shared/telegram.ts';
+import { parseAllowedUsers } from '../api/members.ts';
+import { handleUpdate } from './logic.ts';
+
 const BOT_TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') ?? '';
 const WEBAPP_URL = Deno.env.get('WEBAPP_URL') ?? '';
+
+const deps = {
+  groups: createGroups(createDb()),
+  telegram: createTelegram(BOT_TOKEN),
+  webAppUrl: WEBAPP_URL,
+  owners: parseAllowedUsers(Deno.env.get('ALLOWED_USERS')),
+};
 
 async function expectedSecret(): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(BOT_TOKEN));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function callApi(method: string, body: unknown): Promise<void> {
-  const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) console.error(method, res.status, await res.text());
 }
 
 Deno.serve(async (req) => {
@@ -27,18 +31,14 @@ Deno.serve(async (req) => {
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== (await expectedSecret())) {
     return new Response('forbidden', { status: 403 });
   }
-
   const update = await req.json().catch(() => null);
-  const message = update?.message;
-  if (message?.chat?.type === 'private') {
-    await callApi('sendMessage', {
-      chat_id: message.chat.id,
-      text: '🎮🎬 Наш общий список игр и кино — оценки и статистика',
-      reply_markup: {
-        inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: WEBAPP_URL } }]],
-      },
-    });
+  try {
+    if (update) await handleUpdate(update, deps);
+  } catch (e) {
+    console.error(e);
+    // A paid update must not be lost: let Telegram deliver it again (it is counted once).
+    if (update?.message?.successful_payment) return new Response('retry', { status: 500 });
   }
-  // Always 200: otherwise Telegram keeps retrying the same update.
+  // Otherwise 200, or Telegram keeps retrying the same update.
   return new Response('ok');
 });

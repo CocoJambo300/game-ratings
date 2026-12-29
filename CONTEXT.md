@@ -12,6 +12,9 @@
 > Реакции: `ratings.reaction` — эмодзи партнёра на мою оценку, действие `setReaction`. Набор эмодзи продублирован в `src/domain/types.ts` и `api/validate.ts`. О новой реакции бот пишет автору оценки, о снятии — нет.
 > «Во что поиграть?» / «Что посмотреть?» — `src/domain/pick.ts`, `src/screens/Pick.tsx`. Итоги года — `src/domain/year.ts`, `src/screens/YearReview.tsx` (по дате завершения, статусы completed и dropped); с 2026-12-29 временно скрыты — `SHOW_YEAR_REVIEW` в `src/screens/Stats.tsx`.
 > Часы (`hours`) — общие на двоих, только для игр не в статусе planned: поле в форме и на карточке (`GameDetails.tsx`). В «Кино» часов нет (`hoursLabel: null`).
+> Группы: у каждой пары свой список (`groups`, `members`, `games.group_id`). Пара из ALLOWED_USERS — «домашняя» группа (`home`), первый в секрете одобряет заявки. Путь: `requestAccess` → кнопки в боте → одноразовая ссылка `?start=<код>` → партнёр. До готовой пары доступны только действия из `api/access.ts`; остальное идёт в `service.ts` с `Repo` своей группы (`supabaseRepo.ts` фильтрует по `group_id`; обложки — в папке группы, у домашней — в корне).
+> Любой новый запрос к `games` обязан фильтровать по `group_id`: service role видит всё. Тесты изоляции — `test/api/groups.test.ts`.
+> Лимиты на пару (`_shared/groups.ts`, копия чисел в `src/domain/access.ts`): бесплатно 200 записей и 100 загруженных обложек; когда пара в сумме отправила 250 звёзд (`payments`) — 1000 и 500 навсегда; у домашней группы повышенные сразу. Обложки ссылкой не ограничены. Поддержка автора — Telegram Stars (`supportLink`, обработка в `bot/logic.ts`), вопросы об оплате — `/paysupport`.
 > Сезонный дизайн — `src/season/`: новогодний включается сам 15 декабря – 14 января (`seasonOn`), вне дат — обычные цвета Telegram. Просмотр в любое время: `?season=newyear` / `?season=off`. Палитра — `season.css` + `SEASON_CHROME` (шапка, нижняя панель и MainButton Telegram), гирлянда — SVG, снег — canvas.
 > `tgcloud/` не поддерживает `kind` и реакции.
 > Разделы ниже про tgcloud — альтернативный бэкенд, оставлен на случай доступа.
@@ -26,7 +29,7 @@ Telegram Mini App: общий список пройденных игр двух 
   - `ServerlessProvider` — этап 2. `SupabaseProvider` — запасной вариант, не реализован.
 - Список грузится целиком (`listGames`); сортировка, фильтры и статистика считаются на клиенте (`src/domain/`).
 - Обложки: ссылка (`coverUrl`) или загрузка → бот шлёт фото в служебный приватный канал, в БД хранятся `file_id` большой и маленькой версии. Клиент кеширует картинки в IndexedDB по `file_id` (`src/images/coverCache.ts`).
-- Сжатие на клиенте: JPEG, ≤600 px по длинной стороне (`src/images/compress.ts`).
+- Сжатие на клиенте: ≤480 px по длинной стороне, WebP (на iPhone, где Safari его не пишет, — JPEG), качество 0,75 (`src/images/compress.ts`).
 - Пользователи и ID канала — в одном месте на сервере: `tgcloud/lib/config.js` (этап 2). Фронт получает имена через endpoint `me`.
 
 ## Что важно из документации Serverless (прочитано 2026-12-14)

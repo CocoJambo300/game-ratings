@@ -931,6 +931,10 @@ input[type='date'].input {
   border-top: 1px solid var(--separator);
 }
 
+.section-body > .fact:first-child {
+  border-top: 0;
+}
+
 .fact-value {
   font-weight: 600;
   text-align: right;
@@ -938,4 +942,43 @@ input[type='date'].input {
 
 .year-link {
   margin-bottom: 16px;
+}
+
+/* ---------- Access, about ---------- */
+
+.welcome {
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.invite-link {
+  overflow-wrap: anywhere;
+}
+
+.privacy {
+  text-align: left;
+  font-size: 14px;
+}
+
+.privacy summary {
+  color: var(--link);
+  cursor: pointer;
+}
+
+.privacy p {
+  margin: 8px 0 0;
+}
+
+.about-text {
+  margin: 0 0 12px;
+}
+
+.support-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.support-options .btn {
+  padding: 0 8px;
 }

@@ -1,4 +1,5 @@
-import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
+import type { Access } from '../domain/access';
+import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
 
 /**
  * The only way the UI talks to storage. Implementations:
@@ -6,12 +7,21 @@ import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } f
  *  - MockProvider       — in-browser localStorage, for development outside Telegram;
  *  - SupabaseProvider   — fallback plan (GitHub Pages + Supabase), not implemented yet.
  *
- * Every method rejects with AccessDeniedError when the current user is not
- * on the allow-list, and with DataError for any other failure.
+ * Every method rejects with AccessDeniedError when Telegram's data is missing or
+ * stale, or the current user has no shared list yet, and with DataError for any other failure.
  */
 export interface DataProvider {
-  /** Who is using the app and who the partner is. */
-  getSession(): Promise<Session>;
+  /** Whether the user has a shared list and with whom. Works for anyone. */
+  getAccess(): Promise<Access>;
+
+  /** Asks the owner of the app for a new list. */
+  requestAccess(): Promise<Access>;
+
+  /** Leaves the shared list; the last one to leave deletes it. */
+  leaveGroup(): Promise<Access>;
+
+  /** Link of a Telegram Stars invoice. */
+  createSupportLink(stars: number): Promise<string>;
 
   /** All games with both members' ratings. The list is small, so it is loaded whole. */
   listGames(): Promise<Game[]>;

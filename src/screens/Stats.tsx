@@ -136,6 +136,9 @@ export function Stats({ section }: { section: SectionKey }) {
           </Section>
         </>
       )}
+      <button type="button" className="btn btn-secondary btn-block" onClick={() => push({ name: 'about' })}>
+        О приложении
+      </button>
     </Screen>
   );
 }

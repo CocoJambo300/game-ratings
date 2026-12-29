@@ -1,4 +1,5 @@
-import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
+import type { Access } from '../domain/access';
+import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
 import { blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
 import { AccessDeniedError, DataError } from './errors';
@@ -69,8 +70,20 @@ export class SupabaseProvider implements DataProvider {
     throw new DataError(body?.error?.message ?? `Ошибка сервера (${res.status}). Попробуйте ещё раз.`, code);
   }
 
-  getSession(): Promise<Session> {
-    return this.call<Session>('me');
+  getAccess(): Promise<Access> {
+    return this.call<Access>('access');
+  }
+
+  requestAccess(): Promise<Access> {
+    return this.call<Access>('requestAccess');
+  }
+
+  leaveGroup(): Promise<Access> {
+    return this.call<Access>('leaveGroup');
+  }
+
+  async createSupportLink(stars: number): Promise<string> {
+    return (await this.call<{ url: string }>('supportLink', { stars })).url;
   }
 
   listGames(): Promise<Game[]> {

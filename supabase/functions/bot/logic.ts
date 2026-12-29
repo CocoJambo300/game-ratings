@@ -1,0 +1,169 @@
+// What the bot answers. Pure of HTTP, so it is unit-tested with fakes.
+
+import { displayName, inviteLink, PLUS_LIMITS, PLUS_STARS, type Groups } from '../_shared/groups.ts';
+import { openAppMarkup, type Telegram } from '../_shared/telegram.ts';
+import type { Member } from '../api/members.ts';
+
+export interface BotDeps {
+  groups: Groups;
+  telegram: Telegram;
+  webAppUrl: string;
+  /** ALLOWED_USERS: the first one approves requests. */
+  owners: [Member, Member] | null;
+}
+
+interface User {
+  id: number;
+  first_name?: string;
+  username?: string;
+}
+interface Message {
+  message_id: number;
+  chat: { id: number; type: string };
+  from?: User;
+  text?: string;
+  successful_payment?: { total_amount: number; telegram_payment_charge_id: string };
+}
+export interface Update {
+  message?: Message;
+  callback_query?: { id: string; from: User; data?: string; message?: Message };
+  pre_checkout_query?: { id: string; invoice_payload: string };
+}
+
+const CODE_RE = /^[0-9a-f]{32}$/;
+const INVALID_INVITE = 'Приглашение уже использовано или недействительно. Попросите партнёра прислать новую ссылку.';
+
+export async function handleUpdate(update: Update, deps: BotDeps): Promise<void> {
+  if (update.pre_checkout_query) {
+    const { id, invoice_payload } = update.pre_checkout_query;
+    const ok = invoice_payload === 'support';
+    await deps.telegram('answerPreCheckoutQuery', {
+      pre_checkout_query_id: id,
+      ok,
+      ...(!ok && { error_message: 'Счёт устарел' }),
+    });
+  } else if (update.callback_query) {
+    await handleCallback(update.callback_query, deps);
+  } else if (update.message?.chat.type === 'private') {
+    await handleMessage(update.message, deps);
+  }
+}
+
+async function handleMessage(message: Message, deps: BotDeps): Promise<void> {
+  const { groups, telegram, webAppUrl, owners } = deps;
+  const chatId = message.chat.id;
+  const send = (text: string, reply_markup?: unknown, to = chatId) =>
+    telegram('sendMessage', { chat_id: to, text, ...(reply_markup !== undefined && { reply_markup }) });
+  const who = `${displayName(message.from ?? {})}${message.from?.username ? ` (@${message.from.username})` : ''}, ID ${chatId}`;
+
+  const payment = message.successful_payment;
+  if (payment) {
+    const stars = payment.total_amount;
+    if (!(await groups.recordPayment(payment.telegram_payment_charge_id, chatId, stars))) return;
+    const total = (await groups.find(chatId))?.stars ?? 0;
+    const unlocked = total >= PLUS_STARS && total - stars < PLUS_STARS;
+    await send(
+      unlocked
+        ? `Спасибо за поддержку! ❤️\nЛимиты вашего списка выросли: ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек.`
+        : 'Спасибо за поддержку! ❤️',
+    );
+    if (owners) await send(`⭐ Поддержка: ${stars} звёзд\n${who}`, undefined, owners[0].id);
+    return;
+  }
+
+  const [command, ...rest] = (message.text ?? '').trim().split(/\s+/);
+  const args = rest.join(' ');
+
+  // Bots that take payments must answer /paysupport.
+  if (command === '/paysupport') {
+    if (!args || !owners) {
+      await send('Вопрос об оплате? Напишите его одним сообщением: /paysupport и текст вопроса.');
+      return;
+    }
+    const passed = await send(`💬 Вопрос об оплате\n${who}\n\n${args.slice(0, 1000)}`, undefined, owners[0].id);
+    await send(passed ? 'Передал автору.' : 'Не получилось передать. Попробуйте позже.');
+    return;
+  }
+
+  if (command === '/start' && CODE_RE.test(args)) {
+    const group = await groups.findByInvite(args);
+    if (!group) {
+      await send(INVALID_INVITE);
+      return;
+    }
+    if (group.members.some((m) => m.id === chatId)) {
+      await send('Это ваше приглашение: перешлите ссылку партнёру.');
+      return;
+    }
+    await send(`${group.members[0]?.name ?? 'Партнёр'} зовёт вас вести общий список игр и кино.`, {
+      inline_keyboard: [[{ text: 'Присоединиться', callback_data: `join:${args}` }]],
+    });
+    return;
+  }
+
+  await send('🎮🎬 Наш общий список игр и кино — оценки и статистика', openAppMarkup(webAppUrl));
+}
+
+async function handleCallback(query: NonNullable<Update['callback_query']>, deps: BotDeps): Promise<void> {
+  const { groups, telegram, webAppUrl, owners } = deps;
+  const [kind, value = ''] = (query.data ?? '').split(':');
+  const answer = (text?: string) =>
+    telegram('answerCallbackQuery', { callback_query_id: query.id, ...(text && { text }) });
+  /** Replaces the message, which also removes its buttons. */
+  const edit = async (text: string, reply_markup?: unknown) => {
+    if (query.message)
+      await telegram('editMessageText', {
+        chat_id: query.message.chat.id,
+        message_id: query.message.message_id,
+        text,
+        ...(reply_markup !== undefined && { reply_markup }),
+      });
+  };
+
+  if (kind === 'ok' || kind === 'no') {
+    if (!owners || query.from.id !== owners[0].id) {
+      await answer('Нет доступа');
+      return;
+    }
+    const group = await groups.decide(Number(value), kind === 'ok');
+    await answer();
+    const person = group?.members[0];
+    if (!group || !person) {
+      await edit(`${query.message?.text ?? 'Заявка'}\n\nУже не актуальна`);
+      return;
+    }
+    await edit(`${query.message?.text ?? 'Заявка'}\n\n${kind === 'ok' ? '✅ Одобрено' : '❌ Отклонено'}`);
+    await telegram('sendMessage', {
+      chat_id: person.id,
+      text:
+        kind === 'ok'
+          ? `✅ Заявка одобрена! Перешлите партнёру эту ссылку (она сработает один раз):\n${inviteLink(group.inviteCode ?? '')}`
+          : 'К сожалению, заявка отклонена.',
+    });
+    return;
+  }
+
+  if (kind === 'join' && CODE_RE.test(value)) {
+    const me = { id: query.from.id, name: displayName(query.from) };
+    const inviter = (await groups.findByInvite(value))?.members[0];
+    const result = owners?.some((m) => m.id === me.id) ? 'busy' : await groups.join(value, me);
+    await answer();
+    if (result === 'ok') {
+      await edit('Готово! Теперь у вас общий список.', openAppMarkup(webAppUrl));
+      if (inviter)
+        await telegram('sendMessage', {
+          chat_id: inviter.id,
+          text: `🎉 ${me.name} теперь с вами в общем списке!`,
+          reply_markup: openAppMarkup(webAppUrl),
+        });
+    } else if (result === 'already') {
+      await edit('Вы уже в этом списке.', openAppMarkup(webAppUrl));
+    } else if (result === 'busy') {
+      await edit('У вас уже есть общий список. Сначала выйдите из него: Статистика → О приложении.');
+    } else {
+      await edit(INVALID_INVITE);
+    }
+    return;
+  }
+  await answer();
+}
