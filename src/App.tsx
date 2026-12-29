@@ -9,6 +9,7 @@ import { NoAccess } from './screens/NoAccess';
 import { Pick } from './screens/Pick';
 import { Stats } from './screens/Stats';
 import { YearReview } from './screens/YearReview';
+import { SeasonDecor } from './season/SeasonDecor';
 import { tg } from './telegram/webapp';
 
 function CurrentScreen() {
@@ -62,6 +63,7 @@ function Gate() {
 export function App({ provider }: { provider: DataProvider }) {
   return (
     <StoreProvider provider={provider}>
+      <SeasonDecor />
       <Gate />
     </StoreProvider>
   );

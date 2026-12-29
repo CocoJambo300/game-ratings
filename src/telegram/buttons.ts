@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { hasNativeBackButton, hasNativeMainButton, tg } from './webapp';
+import { hasNativeBackButton, hasNativeMainButton, seasonChrome, tg } from './webapp';
 
 /**
  * Shows Telegram's native BackButton while `onBack` is set and `active` is true.
@@ -61,12 +61,13 @@ export function useMainButton(spec: MainButtonSpec | null, active = true): boole
   useEffect(() => {
     if (!visible || !tg) return;
     const theme = tg.themeParams;
+    const chrome = seasonChrome();
     tg.MainButton.setParams({
       text,
       is_visible: true,
       is_active: !disabled,
-      color: disabled ? (theme.hint_color ?? undefined) : (theme.button_color ?? undefined),
-      text_color: theme.button_text_color ?? undefined,
+      color: disabled ? (theme.hint_color ?? undefined) : (chrome?.button ?? theme.button_color ?? undefined),
+      text_color: chrome?.buttonText ?? theme.button_text_color ?? undefined,
     });
     if (loading) tg.MainButton.showProgress(false);
     else tg.MainButton.hideProgress();

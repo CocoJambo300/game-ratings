@@ -1,0 +1,151 @@
+/*
+ * New Year look. `data-season` and `data-scheme` are set on <html> by
+ * telegram/webapp.ts together with --sky, --bg, --button and --button-text.
+ */
+:root[data-season='newyear'] {
+  --bulb-red: #e8434c;
+  --bulb-gold: #f7b733;
+  --bulb-green: #2fae66;
+  --bulb-blue: #3f8fe0;
+}
+
+:root[data-season='newyear'][data-scheme='light'] {
+  color-scheme: light;
+  --section-bg: #ffffff;
+  --field-bg: #f5f9fd;
+  --text: #14273b;
+  --hint: #5c7186;
+  --link: #1c659f;
+  --accent: #a8272f;
+  --separator: #d2dfeb;
+  --destructive: #b8262e;
+  --section-header: #446079;
+  --wire: #2f5a49;
+  --glow: 0.55;
+}
+
+:root[data-season='newyear'][data-scheme='dark'] {
+  color-scheme: dark;
+  --section-bg: #17293f;
+  --field-bg: #101f32;
+  --text: #f0f5fa;
+  --hint: #93a9c0;
+  --link: #8cc6f7;
+  --accent: #ffcd75;
+  --separator: #294260;
+  --destructive: #ff7b80;
+  --section-header: #f0c67a;
+  --wire: #4f8a70;
+  --glow: 0.85;
+}
+
+:root[data-season='newyear'] body {
+  background: linear-gradient(var(--sky), var(--bg) 320px) no-repeat var(--bg);
+}
+
+/* Room for the garland above the tabs / title. */
+:root[data-season='newyear'] .screen {
+  padding-top: 52px;
+}
+
+/* ---------- Garland ---------- */
+
+/* Scrolls away with the page, so it never covers the list. */
+.garland {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.garland-defs {
+  position: absolute;
+}
+
+/* Exactly two sags on a phone. */
+.garland-tile {
+  display: block;
+  flex: 0 0 clamp(160px, 50%, 230px);
+  min-width: 0;
+}
+
+.garland-wire {
+  fill: none;
+  stroke: var(--wire);
+  stroke-width: 1.6;
+}
+
+.bulb-red {
+  color: var(--bulb-red);
+}
+
+.bulb-gold {
+  color: var(--bulb-gold);
+}
+
+.bulb-green {
+  color: var(--bulb-green);
+}
+
+.bulb-blue {
+  color: var(--bulb-blue);
+}
+
+.bulb-cap {
+  fill: var(--wire);
+}
+
+.bulb-glass {
+  fill: currentColor;
+  animation: bulb-glass 3.2s ease-in-out infinite;
+}
+
+.bulb-glow {
+  opacity: var(--glow);
+  animation: bulb-glow 3.2s ease-in-out infinite;
+}
+
+/* Neighbours light up in turn. */
+.bulb-odd .bulb-glass,
+.bulb-odd .bulb-glow {
+  animation-delay: -1.6s;
+}
+
+@keyframes bulb-glass {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes bulb-glow {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bulb-glass,
+  .bulb-glow {
+    animation: none;
+  }
+}
+
+/* ---------- Snow ---------- */
+
+.snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+
+/* Don't snow over the text being typed. */
+body:has(input:focus, textarea:focus) .snow {
+  opacity: 0;
+}
