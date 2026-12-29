@@ -28,6 +28,9 @@ export interface DataProvider {
   /** Changes the categories for the whole group; records of a hidden one are kept. */
   setSections(sections: Section[]): Promise<Access>;
 
+  /** Changes the name of the open group for all its members. */
+  renameGroup(name: string): Promise<Access>;
+
   /** Leaves the shared list; the last one to leave deletes it. */
   leaveGroup(): Promise<Access>;
 

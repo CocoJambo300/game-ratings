@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../app/store';
 import { InviteButton } from '../components/AddMember';
+import { GroupCards } from '../components/GroupCards';
 import { GroupSwitcher } from '../components/GroupSwitcher';
 import { FieldError } from '../components/common';
 import { Privacy } from '../components/Privacy';
@@ -53,7 +54,8 @@ export function Welcome({ access }: { access: Waiting }) {
 
   return (
     <div className="center-state full-height welcome">
-      {access.status !== 'none' && <GroupSwitcher groups={access.groups} current={access.groupId} />}
+      {access.status === 'invite' && <GroupCards groups={access.groups} current={access.groupId} />}
+      {access.status === 'rejected' && <GroupSwitcher groups={access.groups} current={access.groupId} />}
       {access.status === 'none' && (
         <>
           <div className="state-icon">🎮🎬</div>

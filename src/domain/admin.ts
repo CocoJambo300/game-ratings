@@ -1,6 +1,7 @@
 /** One list in the owner's panel. Same shape as in supabase/functions/_shared/groups.ts. */
 export interface GroupStats {
   id: number;
+  name: string;
   createdAt: string;
   /** The owner's own list. */
   home: boolean;

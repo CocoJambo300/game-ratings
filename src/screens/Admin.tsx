@@ -69,7 +69,8 @@ export function Admin() {
       <ul className="admin-groups">
         {groups.map((g) => (
           <li key={g.id} className="admin-group">
-            <div className="admin-group-name">{g.members.join(', ') || 'Без участников'}</div>
+            <div className="admin-group-name">{g.name}</div>
+            <div className="hint">👥 {g.members.join(', ') || 'Без участников'}</div>
             <div className="hint">
               {g.home ? 'Ваша группа' : `Создана ${formatDate(g.createdAt)}`}
               {g.members.length < 2 && ' · ждёт участников'}

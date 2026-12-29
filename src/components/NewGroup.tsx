@@ -46,7 +46,7 @@ export function NewGroup({ access }: { access: ReadyAccess }) {
   return (
     <Section title="Ещё одна группа">
       <p className="hint about-text">
-        Отдельный список со своими участниками.{' '}
+        Отдельный список со своими участниками. Название можно поменять потом.{' '}
         {price > 0 &&
           `Лимиты сразу повышенные: ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек. Вступать в другие группы по приглашению можно бесплатно.`}
       </p>

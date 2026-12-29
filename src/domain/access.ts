@@ -1,4 +1,4 @@
-import type { Section } from './sections';
+import { SECTION_TEXT, type Section } from './sections';
 import type { Game, Session, UserId } from './types';
 
 export interface Limits {
@@ -17,6 +17,8 @@ export type Access =
 
 export interface GroupInfo {
   id: number;
+  name: string;
+  sections: Section[];
   /** Names of the other members. */
   others: string[];
 }
@@ -30,9 +32,14 @@ interface GroupAccess {
   newGroupStars: number;
 }
 
+/** One line for the switcher. Two groups may have the same name, so the members are there too. */
 export function groupLabel(group: GroupInfo): string {
-  return group.others.join(', ') || 'Пока только вы';
+  const sections = group.sections.map((s) => SECTION_TEXT[s].tab).join(', ');
+  return [group.name, sections, group.others.join(', ') || 'пока только вы'].join(' · ');
 }
+
+/** Same number as in supabase/functions/_shared/groups.ts. */
+export const MAX_GROUP_NAME = 30;
 
 export interface ReadyAccess extends GroupAccess {
   status: 'ready';

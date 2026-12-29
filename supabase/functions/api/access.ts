@@ -9,7 +9,9 @@ import {
   limitsOf,
   MAX_FREE_GROUPS,
   PLUS_LIMITS,
+  MAX_GROUP_NAME,
   PLUS_STARS,
+  parseGroupName,
   parseSections,
   type Group,
   type Groups,
@@ -50,8 +52,8 @@ export type Access =
 interface Common {
   /** The group everything else here is about. */
   groupId: number;
-  /** All groups of the person with the names of the other members. */
-  groups: { id: number; others: string[] }[];
+  /** All groups of the person; `others` are the names of the other members. */
+  groups: { id: number; name: string; sections: string[]; others: string[] }[];
   /** Price of starting one more group; 0 when it is free. */
   newGroupStars: number;
 }
@@ -95,7 +97,12 @@ function accessOf(
     // A stable order, unlike that of `list`.
     groups: [...list]
       .sort((a, b) => a.id - b.id)
-      .map((g) => ({ id: g.id, others: g.members.filter((m) => m.id !== userId).map((m) => m.name) })),
+      .map((g) => ({
+        id: g.id,
+        name: g.name,
+        sections: g.sections,
+        others: g.members.filter((m) => m.id !== userId).map((m) => m.name),
+      })),
     newGroupStars: hasOwnGroup(list, userId) ? newGroupStars : 0,
   };
   if (group.status !== 'approved') return { status: group.status, ...common };
@@ -201,7 +208,16 @@ export async function dispatch(
       const sections = parseSections(input.sections);
       if (!sections) throw new ApiError('VALIDATION', 'Оставьте хотя бы один раздел');
       await groups.setSections(group.id, sections);
-      return accessOf({ ...group, sections }, list, user.id, deps);
+      return accessNow(group.id);
+    }
+
+    // Like the sections, open to every member; possible before anybody has joined.
+    case 'renameGroup': {
+      if (group?.status !== 'approved') throw new ApiError('FORBIDDEN', 'Нет доступа');
+      const name = parseGroupName(input.name);
+      if (!name) throw new ApiError('VALIDATION', `Введите название, не длиннее ${MAX_GROUP_NAME} символов`);
+      await groups.setName(group.id, name);
+      return accessNow(group.id);
     }
 
     case 'leaveGroup': {

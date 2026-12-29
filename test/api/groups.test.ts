@@ -82,7 +82,7 @@ class FakeDb {
 
 /** Same rules as the SQL functions in the migration (those are checked on a real Postgres separately). */
 class FakeGroups implements Groups {
-  groups: Group[] = [{ id: 1, status: 'approved', home: true, inviteCode: 'c'.repeat(32), members: [], creatorId: 1, createdBy: 1, stars: 0, sections: ['games', 'cinema'] }];
+  groups: Group[] = [{ id: 1, name: 'Группа 1', status: 'approved', home: true, inviteCode: 'c'.repeat(32), members: [], creatorId: 1, createdBy: 1, stars: 0, sections: ['games', 'cinema'] }];
   private next = 2;
   private codes = 0;
   private newCode() {
@@ -103,13 +103,17 @@ class FakeGroups implements Groups {
   async setSections(id: number, sections: string[]) {
     this.groups.find((g) => g.id === id)!.sections = sections;
   }
+  async setName(id: number, name: string) {
+    this.groups.find((g) => g.id === id)!.name = name;
+  }
   async create(user: Member, sections: string[], max: number) {
     const own = (await this.list(user.id)).filter((g) => g.createdBy === user.id);
     return own.length >= max ? null : this.add(user, sections);
   }
   private add(user: Member, sections: string[]) {
     const id = this.next++;
-    this.groups.push({ id, status: 'approved', home: false, inviteCode: String(id).padStart(32, 'a'), members: [user], creatorId: user.id, createdBy: user.id, stars: 0, sections });
+    const name = `Группа ${this.groups.filter((g) => g.createdBy === user.id).length + 1}`;
+    this.groups.push({ id, name, status: 'approved', home: false, inviteCode: String(id).padStart(32, 'a'), members: [user], creatorId: user.id, createdBy: user.id, stars: 0, sections });
     this.opened.push([user.id, id]);
     return id;
   }
@@ -229,7 +233,7 @@ describe('access', () => {
     expect(await api(2, 'access')).toEqual({
       status: 'ready',
       groupId: 1,
-      groups: [{ id: 1, others: ['Глеб'] }],
+      groups: [{ id: 1, name: 'Группа 1', sections: ['games', 'cinema'], others: ['Глеб'] }],
       newGroupStars: 0,
       canLeave: false,
       removable: [],
@@ -291,6 +295,30 @@ describe('access', () => {
     await makeCouple(10, 11);
     for (const id of [2, 10, 11, 99]) await expect(api(id, 'adminStats')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(await api(10, 'access')).toMatchObject({ admin: false });
+  });
+
+  it('names groups and lets their members rename them', async () => {
+    const rename = (id: number, name: unknown, group?: number) => api(id, 'renameGroup', { name, ...(group && { group }) });
+    // Right after the registration, before anybody has joined.
+    expect((await api(10, 'requestAccess', { sections: ['cinema'] })).groups).toEqual([
+      { id: 2, name: 'Группа 1', sections: ['cinema'], others: [] },
+    ]);
+    expect(await rename(10, '  Кино \n клуб  ')).toMatchObject({ status: 'invite', groups: [{ name: 'Кино клуб' }] });
+
+    await press(10, 'invite');
+    expect(sent.at(-1)!.body.text).toContain('«Кино клуб»');
+    await join(10, 11);
+    expect(sent.at(-1)!.body).toMatchObject({ chat_id: 10, text: expect.stringContaining('«Кино клуб»') });
+    expect((await rename(11, '🎬'.repeat(30))).groups[0].name).toBe('🎬'.repeat(30));
+
+    for (const bad of ['', '  \n', '\u200b', 'я'.repeat(31), 5, undefined])
+      await expect(rename(10, bad)).rejects.toMatchObject({ code: 'VALIDATION' });
+    for (const stranger of [1, 99]) await expect(rename(stranger, 'Чужое', 2)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    // The next one gets its own number, and only the named group changes.
+    const second = await api(10, 'requestAccess', { another: true, sections: ['games'] });
+    expect(second.groups.map((g: Row) => g.name)).toEqual(['🎬'.repeat(30), 'Группа 2']);
+    expect((await rename(10, 'Старая', 2)).groups.map((g: Row) => g.name)).toEqual(['Старая', 'Группа 2']);
   });
 
   it('closes every list action until the couple is complete', async () => {

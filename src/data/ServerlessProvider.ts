@@ -69,6 +69,10 @@ export class ServerlessProvider implements DataProvider {
     return Promise.reject(new DataError('Выбор разделов не поддерживается этим сервером', 'UNSUPPORTED'));
   }
 
+  renameGroup(): Promise<Access> {
+    return Promise.reject(new DataError('Названия групп не поддерживаются этим сервером', 'UNSUPPORTED'));
+  }
+
   leaveGroup(): Promise<Access> {
     return Promise.reject(new DataError('Выход не поддерживается этим сервером', 'UNSUPPORTED'));
   }

@@ -3,7 +3,7 @@ import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
 import { AddMember } from '../components/AddMember';
 import { FieldError, Section } from '../components/common';
-import { GroupSwitcher } from '../components/GroupSwitcher';
+import { GroupCards } from '../components/GroupCards';
 import { NewGroup } from '../components/NewGroup';
 import { Privacy } from '../components/Privacy';
 import { SectionPicker } from '../components/SectionPicker';
@@ -95,7 +95,7 @@ export function Settings() {
 
   return (
     <Screen title={<RootTabs current="settings" />}>
-      {access && <GroupSwitcher groups={access.groups} current={access.groupId} />}
+      {access && <GroupCards groups={access.groups} current={access.groupId} />}
       {access && (
         <Section title={`Участники: ${session.others.length + 1} из ${MAX_MEMBERS}`}>
           <ul className="rank-list">

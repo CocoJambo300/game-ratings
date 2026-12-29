@@ -65,12 +65,12 @@ function menuMarkup(webAppUrl: string, group: Group | undefined) {
   };
 }
 
-/** The invitation to forward, with the names, so that it is clear which group it is for. */
+/** The invitation to forward, with the name and the members, so that it is clear which group it is for. */
 function invitation(group: Group, code: string) {
   const link = inviteLink(code);
   const names = group.members.map((m) => m.name).join(', ');
   return {
-    text: `Приглашение в вашу группу (${group.members.length} из ${MAX_MEMBERS}: ${names}):\n${link}\n\n⚠️ ${INVITE_NOTE}`,
+    text: `Приглашение в группу «${group.name}» (${group.members.length} из ${MAX_MEMBERS}: ${names}):\n${link}\n\n⚠️ ${INVITE_NOTE}`,
     share: [{ text: 'Отправить ссылку', url: shareUrl(link) }],
   };
 }
@@ -153,7 +153,7 @@ async function handleMessage(message: Message, deps: BotDeps): Promise<void> {
       return;
     }
     const people = group.members.map((m) => m.name).join(', ');
-    await send(`Вас зовут вести общий список с оценками: ${sectionsText(group.sections).toLowerCase()}.\nУже в списке: ${people}.`, {
+    await send(`Вас зовут в группу «${group.name}» вести общий список с оценками: ${sectionsText(group.sections).toLowerCase()}.\nУже в группе: ${people}.`, {
       inline_keyboard: [[{ text: 'Присоединиться', callback_data: `join:${args}` }]],
     });
     return;
@@ -180,7 +180,7 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
   };
 
   if (kind === 'invite') {
-    // Of several groups, the one opened last; the message names its members.
+    // Of several groups, the one opened last; the message names it.
     const [group] = await groups.list(query.from.id);
     if (group?.status !== 'approved') {
       await answer('Сначала создайте группу.');
@@ -249,7 +249,7 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
       for (const member of invited?.members ?? [])
         await telegram('sendMessage', {
           chat_id: member.id,
-          text: `🎉 ${me.name} теперь с вами в общем списке!`,
+          text: `🎉 ${me.name} теперь с вами в группе «${invited?.name}»!`,
           reply_markup: openAppMarkup(webAppUrl, invited?.id),
         });
     } else if (result === 'already') {

@@ -106,6 +106,10 @@ export class SupabaseProvider implements DataProvider {
     return this.access('setSections', { sections });
   }
 
+  renameGroup(name: string): Promise<Access> {
+    return this.access('renameGroup', { name });
+  }
+
   leaveGroup(): Promise<Access> {
     return this.access('leaveGroup');
   }

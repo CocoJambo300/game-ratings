@@ -26,10 +26,22 @@ export function sectionsText(sections: string[]): string {
   return sections.map((s) => SECTION_LABELS[s] ?? s).join(', ');
 }
 
+/** Same number as in src/domain/access.ts and in the check of groups.name. */
+export const MAX_GROUP_NAME = 30;
+
+/** A name in one line, or null if there is nothing to show or it is too long. */
+export function parseGroupName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(name) && [...name].length <= MAX_GROUP_NAME ? name : null;
+}
+
 export type JoinResult = 'ok' | 'invalid' | 'already';
 
 export interface Group {
   id: number;
+  /** «Группа N» until somebody renames it. */
+  name: string;
   status: GroupStatus;
   /** The original list of the owner and their partner (ALLOWED_USERS). */
   home: boolean;
@@ -71,6 +83,7 @@ export function limitsOf(group: Pick<Group, 'home' | 'stars'>): Limits {
 /** Numbers for the owner's panel. Same shape as in src/domain/admin.ts. */
 export interface GroupStats {
   id: number;
+  name: string;
   createdAt: string;
   home: boolean;
   members: string[];
@@ -91,8 +104,10 @@ export interface Groups {
   /** Id of the new free group, or null if the person already has `max` own ones. */
   create(user: Member, sections: string[], max: number): Promise<number | null>;
   setSections(groupId: number, sections: string[]): Promise<void>;
+  setName(groupId: number, name: string): Promise<void>;
   /** Creates a group that has been paid for; null if this payment has already been counted. */
   createPaid(chargeId: string, user: Member, stars: number, sections: string[]): Promise<number | null>;
+  /** Changes the name of a member. */
   rename(userId: number, groupId: number, name: string): Promise<void>;
   stats(): Promise<GroupStats[]>;
   findByInvite(code: string): Promise<Group | null>;
@@ -125,10 +140,11 @@ export function displayName(user: { first_name?: string; username?: string }): s
   return [...(user.first_name ?? '').trim()].slice(0, 32).join('') || 'Без имени';
 }
 
-const COLUMNS = 'id, status, home, invite_code, created_by, sections, members (user_id, name, slot, joined_at), payments (stars)';
+const COLUMNS = 'id, name, status, home, invite_code, created_by, sections, members (user_id, name, slot, joined_at), payments (stars)';
 
 interface Row {
   id: number;
+  name: string;
   status: GroupStatus;
   home: boolean;
   invite_code: string | null;
@@ -148,6 +164,7 @@ function toGroup(row: Row): Group {
   const creatorId = members.reduce((a, b) => (b.joined_at < a.joined_at ? b : a)).user_id;
   return {
     id: row.id,
+    name: row.name,
     status: row.status,
     home: row.home,
     inviteCode: row.invite_code,
@@ -204,6 +221,10 @@ export function createGroups(db: SupabaseClient): Groups {
       const { error } = await db.from('groups').update({ sections }).eq('id', groupId);
       check('setSections', error);
     },
+    async setName(groupId, name) {
+      const { error } = await db.from('groups').update({ name }).eq('id', groupId);
+      check('setName', error);
+    },
     async createPaid(chargeId, user, stars, sections) {
       const { data, error } = await db.rpc('create_paid_group', {
         p_charge: chargeId,
@@ -224,6 +245,7 @@ export function createGroups(db: SupabaseClient): Groups {
       check('admin_stats', error);
       return (data as StatsRow[]).map((g) => ({
         id: g.id,
+        name: g.name,
         createdAt: g.created_at,
         home: g.home,
         members: g.members,

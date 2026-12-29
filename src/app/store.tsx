@@ -36,6 +36,7 @@ interface StoreValue {
   createGroupLink(sections: Section[]): Promise<string>;
   openGroup(id: number): Promise<void>;
   setSections(sections: Section[]): Promise<void>;
+  renameGroup(name: string): Promise<void>;
   leaveGroup(): Promise<void>;
   removeMember(userId: UserId): Promise<void>;
   createSupportLink(stars: number): Promise<string>;
@@ -160,6 +161,11 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       setSections: async (sections) => {
         const fresh = await provider.setSections(sections);
         if (fresh.status === 'ready') setAccess(fresh);
+      },
+      renameGroup: async (name) => {
+        const fresh = await provider.renameGroup(name);
+        if (fresh.status === 'ready') setAccess(fresh);
+        else applyAccess(fresh);
       },
       createGroupLink: (sections) => provider.createGroupLink(sections),
       openGroup: (id) => provider.openGroup(id).then(applyAccess),

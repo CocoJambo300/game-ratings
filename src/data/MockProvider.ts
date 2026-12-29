@@ -101,6 +101,7 @@ export class MockProvider implements DataProvider {
   private readonly latency: number;
   private members: Member[];
   private groupId = 1;
+  private names: Record<number, string> = { 1: 'Группа 1', 2: 'Группа 2' };
   private secondGroup: boolean;
   private access: Access['status'];
   private sections: Section[] = ['games', 'cinema'];
@@ -185,7 +186,10 @@ export class MockProvider implements DataProvider {
   async getAccess(): Promise<Access> {
     const invite = `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}`;
     const others = this.members.filter((m) => m.id !== this.meId).map((m) => m.name);
-    const groups = [{ id: 1, others }, ...(this.secondGroup ? [{ id: 2, others: [] }] : [])];
+    const groups = [
+      { id: 1, name: this.names[1], sections: this.sections, others },
+      ...(this.secondGroup ? [{ id: 2, name: this.names[2], sections: this.sections, others: [] }] : []),
+    ];
     const common = { groupId: this.groupId, groups, newGroupStars: 0 };
     if (this.access === 'ready')
       return { status: 'ready', ...common, session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, removable: this.meId === 1 ? this.members.slice(1).map((m) => m.id) : [], plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
@@ -196,6 +200,11 @@ export class MockProvider implements DataProvider {
 
   setSections(sections: Section[]): Promise<Access> {
     this.sections = sections;
+    return this.getAccess();
+  }
+
+  renameGroup(name: string): Promise<Access> {
+    this.names[this.groupId] = name.trim();
     return this.getAccess();
   }
 
@@ -239,9 +248,9 @@ export class MockProvider implements DataProvider {
     const createdAt = '2026-12-29T09:00:00Z';
     const rest = { createdAt, home: false, stars: 0, lastActivity: createdAt };
     return [
-      { ...rest, id: 3, members: ['@marina'], games: 0, cinema: 0, covers: 0, lastActivity: null },
-      { ...rest, id: 2, members: ['@oleg', '@ira', '@pavel'], games: 34, cinema: 12, covers: 20, stars: 250 },
-      { ...rest, id: 1, home: true, members: this.members.map((m) => m.name), games: 10, cinema: 4, covers: 0 },
+      { ...rest, id: 3, name: 'Группа 1', members: ['@marina'], games: 0, cinema: 0, covers: 0, lastActivity: null },
+      { ...rest, id: 2, name: 'Киноклуб', members: ['@oleg', '@ira', '@pavel'], games: 34, cinema: 12, covers: 20, stars: 250 },
+      { ...rest, id: 1, name: this.names[1], home: true, members: this.members.map((m) => m.name), games: 10, cinema: 4, covers: 0 },
     ];
   }
 
