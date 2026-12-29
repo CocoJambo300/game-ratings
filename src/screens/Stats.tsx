@@ -12,6 +12,9 @@ import { GAME_STATUSES } from '../domain/types';
 import { summaryYears } from '../domain/year';
 import { RootTabs } from './RootTabs';
 
+/** «Итоги года» is hidden for now; the screen itself is kept. */
+const SHOW_YEAR_REVIEW: boolean = false;
+
 function Bars({ rows }: { rows: { label: string; count: number }[] }) {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
@@ -49,7 +52,7 @@ export function Stats({ section }: { section: SectionKey }) {
 
   return (
     <Screen title={<RootTabs current="stats" />}>
-      {lastYear !== undefined && (
+      {SHOW_YEAR_REVIEW && lastYear !== undefined && (
         <button
           type="button"
           className="btn btn-primary btn-block year-link"
