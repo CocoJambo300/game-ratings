@@ -2,14 +2,14 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { haptic } from '../telegram/webapp';
 import { useRouter } from './router';
 import { useSections } from './store';
-import { dragOffset, swipeAxis, swipeTarget } from './swipe';
+import { dragOffset, exitDuration, swipeAxis, swipeTarget } from './swipe';
 import { routeOf, tabOf, tabOrder } from './tabs';
 
 /** Android's own "back" gesture starts at the very edge of the screen. */
 const SYSTEM_EDGE = 24;
-const OUT_MS = 130;
-const IN_MS = 280;
-const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const IN_MS = 300;
+/** Starts at about the speed the old screen leaves with and slows down gently. */
+const EASE_OUT = 'cubic-bezier(0.25, 0.6, 0.3, 1)';
 
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const at = (x: number) => `translate3d(${x}px, 0, 0)`;
@@ -66,6 +66,7 @@ export function RootPager({ children }: { children: ReactNode }) {
       if (body) {
         body.style.transform = '';
         body.style.opacity = '';
+        body.style.willChange = '';
       }
       body = null;
       axis = null;
@@ -100,14 +101,16 @@ export function RootPager({ children }: { children: ReactNode }) {
     const onMove = (e: TouchEvent) => {
       if (!body) return;
       const touch = e.touches[0];
-      const dx = touch.clientX - startX;
       if (axis === null) {
-        axis = swipeAxis(dx, touch.clientY - startY);
+        axis = swipeAxis(touch.clientX - startX, touch.clientY - startY);
         if (axis === 'y') return release();
         if (axis === null) return;
+        // The screen starts from under the finger instead of jumping to catch up with it.
+        startX = touch.clientX;
+        body.style.willChange = 'transform, opacity';
       }
       if (e.cancelable) e.preventDefault();
-      x = dragOffset(dx, state.current.index, tabOrder(state.current.sections).length);
+      x = dragOffset(touch.clientX - startX, state.current.index, tabOrder(state.current.sections).length);
       trail = [...trail.filter((p) => e.timeStamp - p.t < 100), { x: touch.clientX, t: e.timeStamp }];
       if (calm()) return;
       body.style.transform = at(x);
@@ -138,7 +141,7 @@ export function RootPager({ children }: { children: ReactNode }) {
           { transform: at(x), opacity: fade(x) },
           { transform: at(out), opacity: 0 },
         ],
-        { duration: OUT_MS, easing: 'ease-in', fill: 'forwards' },
+        { duration: exitDuration(out - x, speed), easing: 'linear', fill: 'forwards' },
       );
       animation.onfinish = go;
       exit.current = animation;

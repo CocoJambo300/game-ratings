@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { dragOffset, swipeAxis, swipeTarget } from './swipe';
+import { dragOffset, exitDuration, swipeAxis, swipeTarget } from './swipe';
 import { routeOf, tabOf, tabOrder } from './tabs';
 
 describe('swipe', () => {
   it('tells a swipe from scrolling', () => {
-    expect(swipeAxis(6, 6)).toBeNull();
+    expect(swipeAxis(4, 4)).toBeNull();
     expect(swipeAxis(-20, 5)).toBe('x');
     expect(swipeAxis(20, 18)).toBe('y');
     expect(swipeAxis(2, -40)).toBe('y');
@@ -14,6 +14,12 @@ describe('swipe', () => {
     expect(dragOffset(-80, 0, 4)).toBe(-80);
     expect(dragOffset(80, 0, 4)).toBe(20);
     expect(dragOffset(-80, 3, 4)).toBe(-20);
+  });
+
+  it('leaves at the speed of the finger, neither abruptly nor slowly', () => {
+    expect(exitDuration(-120, -1)).toBe(120);
+    expect(exitDuration(120, 5)).toBe(90);
+    expect(exitDuration(120, 0)).toBe(180);
   });
 
   it('switches by one after a long or a fast move only', () => {
