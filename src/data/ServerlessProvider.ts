@@ -49,11 +49,15 @@ function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> 
 export class ServerlessProvider implements DataProvider {
   async getAccess(): Promise<Access> {
     const session = await call<Session>('me');
-    return { status: 'ready', session, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS };
+    return { status: 'ready', session, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'] };
   }
 
   requestAccess(): Promise<Access> {
     return Promise.reject(new DataError('Заявки не поддерживаются этим сервером', 'UNSUPPORTED'));
+  }
+
+  setSections(): Promise<Access> {
+    return Promise.reject(new DataError('Выбор разделов не поддерживается этим сервером', 'UNSUPPORTED'));
   }
 
   leaveGroup(): Promise<Access> {

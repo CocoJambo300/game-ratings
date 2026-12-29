@@ -1,13 +1,13 @@
 import { useMemo } from 'react';
 import { useRouter } from '../app/router';
-import { useSession, useStore } from '../app/store';
+import { useSections, useSession, useStore } from '../app/store';
 import { EmptyState, Section } from '../components/common';
 import { Screen } from '../components/Screen';
 import { Segmented } from '../components/Segmented';
 import { ScoreBadge } from '../components/Score';
 import { formatAverage, formatHours, plural } from '../domain/format';
 import { computeStats } from '../domain/stats';
-import { itemsOf, SECTION_TEXT, SECTIONS, type Section as SectionKey } from '../domain/sections';
+import { itemsOf, SECTION_TEXT, type Section as SectionKey } from '../domain/sections';
 import { GAME_STATUSES } from '../domain/types';
 import { summaryYears } from '../domain/year';
 import { RootTabs } from './RootTabs';
@@ -41,7 +41,10 @@ function Tile({ value, label }: { value: string; label: string }) {
   );
 }
 
-export function Stats({ section }: { section: SectionKey }) {
+export function Stats({ section: asked }: { section: SectionKey }) {
+  const sections = useSections();
+  // The section may have been switched off in «О приложении» meanwhile.
+  const section = sections.includes(asked) ? asked : sections[0];
   const { games: allGames } = useStore();
   const text = SECTION_TEXT[section];
   const games = useMemo(() => itemsOf(allGames, section), [allGames, section]);
@@ -61,14 +64,16 @@ export function Stats({ section }: { section: SectionKey }) {
           ✨ Итоги {lastYear} года
         </button>
       )}
-      <div className="year-link">
-        <Segmented<SectionKey>
-          ariaLabel="Статистика по разделу"
-          options={SECTIONS.map((s) => ({ value: s, label: SECTION_TEXT[s].tab }))}
-          value={section}
-          onChange={(s) => replace({ name: 'stats', section: s })}
-        />
-      </div>
+      {sections.length > 1 && (
+        <div className="year-link">
+          <Segmented<SectionKey>
+            ariaLabel="Статистика по разделу"
+            options={sections.map((s) => ({ value: s, label: SECTION_TEXT[s].tab }))}
+            value={section}
+            onChange={(s) => replace({ name: 'stats', section: s })}
+          />
+        </div>
+      )}
       {s.total === 0 ? (
         <EmptyState icon="📊" title={text.statsEmpty} />
       ) : (

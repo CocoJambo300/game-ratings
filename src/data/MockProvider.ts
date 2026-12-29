@@ -1,4 +1,5 @@
 import { FREE_LIMITS, type Access } from '../domain/access';
+import type { Section } from '../domain/sections';
 import type {
   Game,
   GameInput,
@@ -92,6 +93,7 @@ export class MockProvider implements DataProvider {
   private readonly denied: boolean;
   private readonly latency: number;
   private access: Access['status'];
+  private sections: Section[] = ['games', 'cinema'];
 
   constructor(options: MockOptions = {}) {
     this.meId = options.meId === 2 ? 2 : 1;
@@ -170,14 +172,20 @@ export class MockProvider implements DataProvider {
 
   async getAccess(): Promise<Access> {
     if (this.access === 'ready')
-      return { status: 'ready', session: await this.session(), canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS };
+      return { status: 'ready', session: await this.session(), canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections };
     await this.tick();
     if (this.access === 'invite')
       return { status: 'invite', link: `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}` };
     return { status: this.access };
   }
 
-  requestAccess(): Promise<Access> {
+  setSections(sections: Section[]): Promise<Access> {
+    this.sections = sections;
+    return this.getAccess();
+  }
+
+  requestAccess(sections: Section[]): Promise<Access> {
+    this.sections = sections;
     this.access = 'pending';
     return this.getAccess();
   }

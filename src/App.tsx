@@ -1,5 +1,5 @@
 import { RouterProvider, useRouter } from './app/router';
-import { StoreProvider, useStore } from './app/store';
+import { StoreProvider, useSections, useStore } from './app/store';
 import { ErrorView, Spinner } from './components/common';
 import type { DataProvider } from './data/DataProvider';
 import { About } from './screens/About';
@@ -58,12 +58,17 @@ function Gate() {
       );
     }
     case 'ready':
-      return (
-        <RouterProvider>
-          <CurrentScreen />
-        </RouterProvider>
-      );
+      return <Main />;
   }
+}
+
+function Main() {
+  const sections = useSections();
+  return (
+    <RouterProvider start={sections[0]}>
+      <CurrentScreen />
+    </RouterProvider>
+  );
 }
 
 export function App({ provider }: { provider: DataProvider }) {

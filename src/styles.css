@@ -982,3 +982,32 @@ input[type='date'].input {
 .support-options .btn {
   padding: 0 8px;
 }
+
+.section-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.section-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  background: var(--section-bg);
+  font-weight: 600;
+  text-align: left;
+}
+
+.section-option.selected {
+  border-color: var(--button);
+}
+
+.section-check {
+  margin-left: auto;
+  color: var(--accent);
+}

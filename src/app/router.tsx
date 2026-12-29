@@ -41,8 +41,8 @@ interface RouterValue {
 const RouterContext = createContext<RouterValue | null>(null);
 
 /** A tiny stack router: the app has a handful of screens and Telegram's BackButton drives "back". */
-export function RouterProvider({ children }: { children: ReactNode }) {
-  const [stack, setStack] = useState<Entry[]>([{ route: { name: 'list', section: 'games' }, scroll: 0 }]);
+export function RouterProvider({ start, children }: { start: Section; children: ReactNode }) {
+  const [stack, setStack] = useState<Entry[]>([{ route: { name: 'list', section: start }, scroll: 0 }]);
   const restoreTo = useRef<number | null>(null);
 
   const push = useCallback((route: Route) => {

@@ -29,7 +29,8 @@ interface StoreValue {
   access: ReadyAccess | null;
   /** Asks the server for the limits again (after a payment). */
   refreshAccess(): Promise<ReadyAccess | null>;
-  requestAccess(): Promise<void>;
+  requestAccess(sections: Section[]): Promise<void>;
+  setSections(sections: Section[]): Promise<void>;
   leaveGroup(): Promise<void>;
   createSupportLink(stars: number): Promise<string>;
   games: Game[];
@@ -140,7 +141,11 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
         setAccess(fresh);
         return fresh;
       },
-      requestAccess: () => provider.requestAccess().then(applyAccess),
+      requestAccess: (sections) => provider.requestAccess(sections).then(applyAccess),
+      setSections: async (sections) => {
+        const fresh = await provider.setSections(sections);
+        if (fresh.status === 'ready') setAccess(fresh);
+      },
       leaveGroup: () => provider.leaveGroup().then(applyAccess),
       createSupportLink: (stars) => provider.createSupportLink(stars),
       games,
@@ -175,4 +180,11 @@ export function useSession(): Session {
   const { session } = useStore();
   if (!session) throw new Error('Session is not loaded');
   return session;
+}
+
+/** Categories the couple keeps track of, in the usual order. */
+export function useSections(): Section[] {
+  const { access } = useStore();
+  if (!access) throw new Error('Access is not loaded');
+  return access.sections;
 }

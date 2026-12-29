@@ -76,7 +76,7 @@ class FakeDb {
 
 /** Same rules as the SQL functions in the migration (those are checked on a real Postgres separately). */
 class FakeGroups implements Groups {
-  groups: Group[] = [{ id: 1, status: 'approved', home: true, inviteCode: null, members: [], stars: 0 }];
+  groups: Group[] = [{ id: 1, status: 'approved', home: true, inviteCode: null, members: [], stars: 0, sections: ['games', 'cinema'] }];
   private next = 2;
   async find(id: number) {
     return structuredClone(this.groups.find((g) => g.members.some((m) => m.id === id)) ?? null);
@@ -84,10 +84,13 @@ class FakeGroups implements Groups {
   async ensureHome(members: [Member, Member]) {
     this.groups[0].members = structuredClone(members);
   }
-  async request(user: Member) {
+  async setSections(id: number, sections: string[]) {
+    this.groups.find((g) => g.id === id)!.sections = sections;
+  }
+  async request(user: Member, sections: string[]) {
     if (await this.find(user.id)) return null;
     const id = this.next++;
-    this.groups.push({ id, status: 'pending', home: false, inviteCode: null, members: [user], stars: 0 });
+    this.groups.push({ id, status: 'pending', home: false, inviteCode: null, members: [user], stars: 0, sections });
     return id;
   }
   async decide(id: number, approve: boolean) {
@@ -189,6 +192,7 @@ describe('access', () => {
       plus: true,
       stars: 0,
       limits: { games: 1000, covers: 500 },
+      sections: ['games', 'cinema'],
       session: { me: OWNERS[1], partner: OWNERS[0] },
     });
     await expect(api(2, 'leaveGroup')).rejects.toMatchObject({ code: 'VALIDATION' });
@@ -216,6 +220,21 @@ describe('access', () => {
     // The link works once.
     await press(12, `join:${code}`);
     expect(await api(12, 'access')).toEqual({ status: 'none' });
+  });
+
+  it('keeps the chosen categories for both and lets either change them', async () => {
+    await expect(api(10, 'requestAccess', { sections: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(api(10, 'requestAccess', { sections: ['books'] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await api(10, 'requestAccess', { sections: ['cinema'] });
+    expect(sent[0].body.text).toContain('Хочет вести: Кино');
+    await makeCouple(10, 11);
+    expect(sent.some((s) => s.body.chat_id === 11 && s.body.text?.includes('с оценками: кино.'))).toBe(true);
+    expect(await api(11, 'access')).toMatchObject({ sections: ['cinema'] });
+
+    expect(await api(11, 'setSections', { sections: ['cinema', 'games', 'games'] })).toMatchObject({ sections: ['games', 'cinema'] });
+    expect(await api(10, 'access')).toMatchObject({ sections: ['games', 'cinema'] });
+    await expect(api(10, 'setSections', { sections: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(api(12, 'setSections', { sections: ['games'] })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('only the owner can approve', async () => {

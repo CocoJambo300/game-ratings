@@ -2,12 +2,15 @@
 // invitation, leaving. Other actions go to service.ts with the caller's own group.
 
 import {
+  ALL_SECTIONS,
   displayName,
   hasPlus,
   inviteLink,
   limitsOf,
   PLUS_LIMITS,
   PLUS_STARS,
+  parseSections,
+  sectionsText,
   type Group,
   type Groups,
   type Limits,
@@ -27,7 +30,15 @@ export const SUPPORT_STARS = [50, 100, 250];
 export type Access =
   | { status: 'none' | 'pending' | 'rejected' }
   | { status: 'invite'; link: string }
-  | { status: 'ready'; session: Session; canLeave: boolean; plus: boolean; stars: number; limits: Limits };
+  | {
+      status: 'ready';
+      session: Session;
+      canLeave: boolean;
+      plus: boolean;
+      stars: number;
+      limits: Limits;
+      sections: string[];
+    };
 
 export interface AccessDeps {
   groups: Groups;
@@ -57,6 +68,7 @@ export function accessOf(group: Group | null, userId: number): Access {
       plus: hasPlus(group),
       stars: group.stars,
       limits: limitsOf(group),
+      sections: group.sections,
     };
   return { status: 'invite', link: inviteLink(group.inviteCode ?? '') };
 }
@@ -81,12 +93,15 @@ export async function dispatch(
     case 'requestAccess': {
       if (group) return accessOf(group, user.id);
       if (!owners) throw new ApiError('NOT_CONFIGURED', 'Сервер не настроен: заполните ALLOWED_USERS');
+      // An app opened before the choice existed sends nothing: everything is on.
+      const sections = input.sections === undefined ? ALL_SECTIONS : parseSections(input.sections);
+      if (!sections) throw new ApiError('VALIDATION', 'Выберите, что будете вести');
       const name = displayName(user);
-      const groupId = await groups.request({ id: user.id, name });
+      const groupId = await groups.request({ id: user.id, name }, sections);
       if (groupId !== null) {
         await telegram('sendMessage', {
           chat_id: owners[0].id,
-          text: `🙋 Заявка на доступ\n${name}${user.username ? ` (@${user.username})` : ''}\nID: ${user.id}`,
+          text: `🙋 Заявка на доступ\n${name}${user.username ? ` (@${user.username})` : ''}\nID: ${user.id}\nХочет вести: ${sectionsText(sections)}`,
           reply_markup: {
             inline_keyboard: [
               [
@@ -98,6 +113,14 @@ export async function dispatch(
         });
       }
       return accessOf(await groups.find(user.id), user.id);
+    }
+
+    case 'setSections': {
+      if (!group || !sessionOf(group, user.id)) throw new ApiError('FORBIDDEN', 'Нет доступа');
+      const sections = parseSections(input.sections);
+      if (!sections) throw new ApiError('VALIDATION', 'Оставьте хотя бы один раздел');
+      await groups.setSections(group.id, sections);
+      return accessOf({ ...group, sections }, user.id);
     }
 
     case 'leaveGroup': {

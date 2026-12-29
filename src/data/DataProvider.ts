@@ -1,4 +1,5 @@
 import type { Access } from '../domain/access';
+import type { Section } from '../domain/sections';
 import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
 
 /**
@@ -15,7 +16,10 @@ export interface DataProvider {
   getAccess(): Promise<Access>;
 
   /** Asks the owner of the app for a new list. */
-  requestAccess(): Promise<Access>;
+  requestAccess(sections: Section[]): Promise<Access>;
+
+  /** Changes the categories for both members; records of a hidden one are kept. */
+  setSections(sections: Section[]): Promise<Access>;
 
   /** Leaves the shared list; the last one to leave deletes it. */
   leaveGroup(): Promise<Access>;

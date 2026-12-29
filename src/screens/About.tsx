@@ -3,14 +3,16 @@ import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
 import { FieldError, Section } from '../components/common';
 import { Privacy } from '../components/Privacy';
+import { SectionPicker } from '../components/SectionPicker';
 import { Screen } from '../components/Screen';
 import { errorMessage } from '../data/errors';
 import { PLUS_LIMITS, PLUS_STARS, SUPPORT_STARS, uploadedCovers } from '../domain/access';
+import type { Section as SectionKey } from '../domain/sections';
 import { alertDialog, confirmDialog, haptic, payInvoice } from '../telegram/webapp';
 
 export function About() {
   const { back } = useRouter();
-  const { access, games, refreshAccess, leaveGroup, createSupportLink } = useStore();
+  const { access, games, refreshAccess, setSections, leaveGroup, createSupportLink } = useStore();
   const session = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +38,18 @@ export function About() {
     }
   }
 
+  async function changeSections(sections: SectionKey[]) {
+    setBusy(true);
+    try {
+      await setSections(sections);
+    } catch (e) {
+      haptic.error();
+      await alertDialog(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function leave() {
     haptic.warning();
     const ok = await confirmDialog(
@@ -54,6 +68,14 @@ export function About() {
 
   return (
     <Screen title="О приложении" onBack={back}>
+      {access && (
+        <Section title="Что ведём">
+          <SectionPicker value={access.sections} onChange={(s) => void changeSections(s)} disabled={busy} />
+          <p className="hint footnote">
+            Меняется для вас обоих. Записи выключенного раздела не удаляются, а только скрываются.
+          </p>
+        </Section>
+      )}
       {access && (
         <Section title="Место в списке">
           <div className="fact">

@@ -7,6 +7,21 @@ import type { Member } from '../api/members.ts';
 export const BOT_USERNAME = 'ratings_GE_bot';
 
 export type GroupStatus = 'pending' | 'approved' | 'rejected';
+/** Categories a couple can keep track of. Same keys as SECTIONS in src/domain/sections.ts. */
+export const SECTION_LABELS: Record<string, string> = { games: 'Игры', cinema: 'Кино' };
+export const ALL_SECTIONS = Object.keys(SECTION_LABELS);
+
+/** Known sections without repeats in the usual order, or null if nothing valid is chosen. */
+export function parseSections(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const chosen = ALL_SECTIONS.filter((s) => raw.includes(s));
+  return chosen.length > 0 ? chosen : null;
+}
+
+export function sectionsText(sections: string[]): string {
+  return sections.map((s) => SECTION_LABELS[s] ?? s).join(', ');
+}
+
 export type JoinResult = 'ok' | 'invalid' | 'already' | 'busy';
 
 export interface Group {
@@ -18,6 +33,7 @@ export interface Group {
   members: Member[];
   /** Total support of the couple in Telegram Stars. */
   stars: number;
+  sections: string[];
 }
 
 export interface Limits {
@@ -44,7 +60,8 @@ export interface Groups {
   /** Adds the two ALLOWED_USERS to the home group (safe to repeat). */
   ensureHome(members: [Member, Member]): Promise<void>;
   /** Id of the new pending group, or null if the person already has one. */
-  request(user: Member): Promise<number | null>;
+  request(user: Member, sections: string[]): Promise<number | null>;
+  setSections(groupId: number, sections: string[]): Promise<void>;
   /** The approved/rejected group, or null if it is no longer pending. */
   decide(groupId: number, approve: boolean): Promise<Group | null>;
   findByInvite(code: string): Promise<Group | null>;
@@ -64,13 +81,14 @@ export function displayName(user: { first_name?: string }): string {
   return [...(user.first_name ?? '').trim()].slice(0, 32).join('') || 'Без имени';
 }
 
-const COLUMNS = 'id, status, home, invite_code, members (user_id, name, slot), payments (stars)';
+const COLUMNS = 'id, status, home, invite_code, sections, members (user_id, name, slot), payments (stars)';
 
 interface Row {
   id: number;
   status: GroupStatus;
   home: boolean;
   invite_code: string | null;
+  sections: string[];
   members: { user_id: number; name: string; slot: number }[];
   payments: { stars: number }[];
 }
@@ -81,6 +99,7 @@ function toGroup(row: Row): Group {
     status: row.status,
     home: row.home,
     inviteCode: row.invite_code,
+    sections: row.sections,
     members: [...row.members].sort((a, b) => a.slot - b.slot).map((m) => ({ id: m.user_id, name: m.name })),
     stars: row.payments.reduce((sum, p) => sum + p.stars, 0),
   };
@@ -110,10 +129,18 @@ export function createGroups(db: SupabaseClient): Groups {
       const res = await db.from('members').upsert(rows, { onConflict: 'user_id', ignoreDuplicates: true });
       check('ensureHome', res.error);
     },
-    async request(user) {
-      const { data, error } = await db.rpc('request_group', { p_user: user.id, p_name: user.name });
+    async request(user, sections) {
+      const { data, error } = await db.rpc('request_group', {
+        p_user: user.id,
+        p_name: user.name,
+        p_sections: sections,
+      });
       check('request_group', error);
       return data as number | null;
+    },
+    async setSections(groupId, sections) {
+      const { error } = await db.from('groups').update({ sections }).eq('id', groupId);
+      check('setSections', error);
     },
     async decide(groupId, approve) {
       const { data, error } = await db

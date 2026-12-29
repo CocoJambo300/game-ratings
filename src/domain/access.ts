@@ -1,3 +1,4 @@
+import type { Section } from './sections';
 import type { Game, Session } from './types';
 
 export interface Limits {
@@ -22,6 +23,8 @@ export interface ReadyAccess {
   /** Total support of the couple in Telegram Stars. */
   stars: number;
   limits: Limits;
+  /** Categories the couple keeps track of; never empty. */
+  sections: Section[];
 }
 
 /** Same amounts as in supabase/functions/api/access.ts. */
@@ -37,6 +40,6 @@ export function uploadedCovers(games: readonly Game[]): number {
 }
 
 export function shareUrl(inviteLink: string): string {
-  const text = 'Давай вести общий список игр и кино с оценками';
+  const text = 'Давай вести общий список с оценками';
   return `https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(text)}`;
 }

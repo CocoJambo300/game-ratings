@@ -1,6 +1,6 @@
 // What the bot answers. Pure of HTTP, so it is unit-tested with fakes.
 
-import { displayName, inviteLink, PLUS_LIMITS, PLUS_STARS, type Groups } from '../_shared/groups.ts';
+import { displayName, inviteLink, PLUS_LIMITS, PLUS_STARS, sectionsText, type Groups } from '../_shared/groups.ts';
 import { openAppMarkup, type Telegram } from '../_shared/telegram.ts';
 import type { Member } from '../api/members.ts';
 
@@ -95,7 +95,7 @@ async function handleMessage(message: Message, deps: BotDeps): Promise<void> {
       await send('Это ваше приглашение: перешлите ссылку партнёру.');
       return;
     }
-    await send(`${group.members[0]?.name ?? 'Партнёр'} зовёт вас вести общий список игр и кино.`, {
+    await send(`${group.members[0]?.name ?? 'Партнёр'} зовёт вас вести общий список с оценками: ${sectionsText(group.sections).toLowerCase()}.`, {
       inline_keyboard: [[{ text: 'Присоединиться', callback_data: `join:${args}` }]],
     });
     return;

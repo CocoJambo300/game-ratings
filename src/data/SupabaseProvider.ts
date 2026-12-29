@@ -1,4 +1,5 @@
 import type { Access } from '../domain/access';
+import type { Section } from '../domain/sections';
 import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
 import { blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
@@ -74,8 +75,12 @@ export class SupabaseProvider implements DataProvider {
     return this.call<Access>('access');
   }
 
-  requestAccess(): Promise<Access> {
-    return this.call<Access>('requestAccess');
+  requestAccess(sections: Section[]): Promise<Access> {
+    return this.call<Access>('requestAccess', { sections });
+  }
+
+  setSections(sections: Section[]): Promise<Access> {
+    return this.call<Access>('setSections', { sections });
   }
 
   leaveGroup(): Promise<Access> {

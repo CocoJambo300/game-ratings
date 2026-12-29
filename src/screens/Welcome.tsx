@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { useStore } from '../app/store';
 import { FieldError } from '../components/common';
 import { Privacy } from '../components/Privacy';
+import { SectionPicker } from '../components/SectionPicker';
 import { errorMessage } from '../data/errors';
 import { shareUrl, type Access } from '../domain/access';
+import { SECTIONS, type Section } from '../domain/sections';
 import { haptic, openTelegram } from '../telegram/webapp';
 
 type Waiting = Exclude<Access, { status: 'ready' }>;
@@ -11,6 +13,7 @@ type Waiting = Exclude<Access, { status: 'ready' }>;
 /** Everything a person sees before they have a shared list. */
 export function Welcome({ access }: { access: Waiting }) {
   const { requestAccess, reload } = useStore();
+  const [sections, setSections] = useState<Section[]>([...SECTIONS]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -18,7 +21,7 @@ export function Welcome({ access }: { access: Waiting }) {
     setBusy(true);
     setError(null);
     try {
-      await requestAccess();
+      await requestAccess(sections);
       haptic.success();
     } catch (e) {
       haptic.error();
@@ -43,6 +46,9 @@ export function Welcome({ access }: { access: Waiting }) {
             Добавляйте пройденное и просмотренное, ставьте оценки и сравнивайте. Новые списки открывает автор приложения:
             отправьте заявку, ответ придёт от бота.
           </p>
+          <p className="state-title">Что будете вести?</p>
+          <SectionPicker value={sections} onChange={setSections} disabled={busy} />
+          <p className="hint">Это можно поменять потом.</p>
           <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={() => void request()}>
             {busy ? 'Отправляем…' : 'Отправить заявку'}
           </button>
