@@ -6,11 +6,11 @@ import { EmptyState, FieldError, Section } from '../components/common';
 import { Screen } from '../components/Screen';
 import { ScoreBadge, ScoreInput } from '../components/Score';
 import { errorMessage } from '../data/errors';
-import { formatDate, formatHours } from '../domain/format';
+import { formatDate, formatHours, hoursToField, parseHours } from '../domain/format';
 import { averageScore, ratingOf } from '../domain/ratings';
 import { KIND_LABELS, sectionOf, statusLabel } from '../domain/sections';
 import { REACTIONS, type Game, type Reaction } from '../domain/types';
-import { LIMITS, normalizeRatingInput } from '../domain/validate';
+import { LIMITS, normalizeRatingInput, validateGameInput } from '../domain/validate';
 import { alertDialog, confirmDialog, haptic } from '../telegram/webapp';
 
 const timestampFormatter = new Intl.DateTimeFormat('ru-RU', {
@@ -42,7 +42,7 @@ export function GameDetails({ id }: { id: number }) {
 }
 
 function GameDetailsView({ game }: { game: Game }) {
-  const { setMyRating, setReaction, deleteGame } = useStore();
+  const { setMyRating, setReaction, updateGame, deleteGame } = useStore();
   const session = useSession();
   const { back, push } = useRouter();
 
@@ -62,15 +62,32 @@ function GameDetailsView({ game }: { game: Game }) {
     setComment(mine?.comment ?? '');
   }, [mine?.score, mine?.comment]);
 
+  // Hours are shared by both of us and make sense only for a game we have started.
+  const hasHours = game.kind === 'game' && game.status !== 'planned';
+  const [hours, setHours] = useState(() => hoursToField(game.hours));
+  const [hoursError, setHoursError] = useState<string | undefined>();
+  useEffect(() => setHours(hoursToField(game.hours)), [game.hours]);
+  const hoursDraft = parseHours(hours);
+  const hoursDirty = hasHours && hoursDraft !== game.hours;
+
   const saved = normalizeRatingInput({ score: mine?.score ?? null, comment: mine?.comment ?? null });
   const draft = normalizeRatingInput({ score, comment });
-  const dirty = draft.score !== saved.score || draft.comment !== saved.comment;
+  const ratingDirty = draft.score !== saved.score || draft.comment !== saved.comment;
 
-  async function saveRating() {
+  async function save() {
+    const { kind, title, platform, finishedAt, status, coverUrl, coverFileId, coverThumbFileId } = game;
+    const input = { kind, title, platform, finishedAt, status, hours: hoursDraft, coverUrl, coverFileId, coverThumbFileId };
+    const invalidHours = hoursDirty ? validateGameInput(input).hours : undefined;
+    setHoursError(invalidHours);
+    if (invalidHours) {
+      haptic.error();
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await setMyRating(game.id, draft);
+      if (hoursDirty) await updateGame(game.id, input);
+      if (ratingDirty) await setMyRating(game.id, draft);
       haptic.success();
     } catch (e) {
       haptic.error();
@@ -118,7 +135,11 @@ function GameDetailsView({ game }: { game: Game }) {
   return (
     <Screen
       onBack={back}
-      mainButton={dirty ? { text: 'Сохранить оценку', onClick: saveRating, loading: saving } : null}
+      mainButton={
+        ratingDirty || hoursDirty
+          ? { text: hoursDirty ? 'Сохранить' : 'Сохранить оценку', onClick: save, loading: saving }
+          : null
+      }
     >
       <div className="details-hero">
         <Cover game={game} variant="full" />
@@ -131,10 +152,36 @@ function GameDetailsView({ game }: { game: Game }) {
           </div>
           <div className="details-meta hint">
             {game.status !== 'planned' && <span>{formatDate(game.finishedAt)}</span>}
-            {game.hours !== null && <span>{formatHours(game.hours)}</span>}
+            {hasHours && game.hours !== null && <span>{formatHours(game.hours)}</span>}
           </div>
         </div>
       </div>
+
+      {hasHours && (
+        <Section>
+          <label className="field">
+            <span className="field-label">Сколько часов наиграли</span>
+            <input
+              className="input"
+              inputMode="decimal"
+              enterKeyHint="done"
+              placeholder="Например, 40"
+              value={hours}
+              disabled={saving}
+              onChange={(e) => {
+                setHours(e.target.value);
+                setHoursError(undefined);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+            />
+            <FieldError message={hoursError} />
+          </label>
+        </Section>
+      )}
+
+      <FieldError message={error ?? undefined} />
 
       <Section title="Оценки">
         <div className="avg-row">
@@ -157,7 +204,6 @@ function GameDetailsView({ game }: { game: Game }) {
             disabled={saving}
             onChange={(e) => setComment(e.target.value)}
           />
-          <FieldError message={error ?? undefined} />
           {mine?.reaction && (
             <p className="reaction-received hint">
               Реакция ({session.partner.name}): <span aria-hidden="true">{mine.reaction}</span>

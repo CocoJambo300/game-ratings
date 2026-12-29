@@ -11,6 +11,7 @@
 > «Кино»: фильмы и сериалы лежат в той же таблице `games`, различаются полем `kind` (game / movie / series). Тексты разделов и статусов — `src/domain/sections.ts`. `platform` для кино — «Где смотрим»: только «Дома» или «Кинотеатр», может быть пустым.
 > Реакции: `ratings.reaction` — эмодзи партнёра на мою оценку, действие `setReaction`. Набор эмодзи продублирован в `src/domain/types.ts` и `api/validate.ts`. О новой реакции бот пишет автору оценки, о снятии — нет.
 > «Во что поиграть?» / «Что посмотреть?» — `src/domain/pick.ts`, `src/screens/Pick.tsx`. Итоги года — `src/domain/year.ts`, `src/screens/YearReview.tsx` (по дате завершения, статусы completed и dropped); с 2026-12-29 временно скрыты — `SHOW_YEAR_REVIEW` в `src/screens/Stats.tsx`.
+> Часы (`hours`) — общие на двоих, только для игр не в статусе planned: поле в форме и на карточке (`GameDetails.tsx`). В «Кино» часов нет (`hoursLabel: null`).
 > Сезонный дизайн — `src/season/`: новогодний включается сам 15 декабря – 14 января (`seasonOn`), вне дат — обычные цвета Telegram. Просмотр в любое время: `?season=newyear` / `?season=off`. Палитра — `season.css` + `SEASON_CHROME` (шапка, нижняя панель и MainButton Telegram), гирлянда — SVG, снег — canvas.
 > `tgcloud/` не поддерживает `kind` и реакции.
 > Разделы ниже про tgcloud — альтернативный бэкенд, оставлен на случай доступа.

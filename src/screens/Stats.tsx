@@ -75,7 +75,9 @@ export function Stats({ section }: { section: SectionKey }) {
         <>
           <div className="tiles">
             <Tile value={String(s.total)} label={plural(s.total, text.forms)} />
-            <Tile value={s.totalHours > 0 ? formatHours(s.totalHours) : '—'} label={text.hoursLabel} />
+            {text.hoursLabel !== null && (
+              <Tile value={s.totalHours > 0 ? formatHours(s.totalHours) : '—'} label={text.hoursLabel} />
+            )}
             <Tile value={formatAverage(s.myAverage)} label={`моя средняя (${s.myRatedCount})`} />
             <Tile
               value={formatAverage(s.partnerAverage)}

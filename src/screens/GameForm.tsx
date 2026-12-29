@@ -7,7 +7,7 @@ import { Screen } from '../components/Screen';
 import { ScoreInput } from '../components/Score';
 import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../data/errors';
-import { todayIso } from '../domain/format';
+import { hoursToField, parseHours, todayIso } from '../domain/format';
 import { knownPlatforms } from '../domain/list';
 import { CINEMA_KINDS, itemsOf, KIND_LABELS, SECTION_TEXT, sectionOf, type Section as SectionKey } from '../domain/sections';
 import { ratingOf } from '../domain/ratings';
@@ -83,7 +83,7 @@ function initialState(game: Game | undefined, platforms: string[], section: Sect
     customPlatform: known ? '' : game.platform,
     finishedAt: game.finishedAt ?? '',
     status: game.status,
-    hours: game.hours === null ? '' : String(game.hours).replace('.', ','),
+    hours: hoursToField(game.hours),
     coverMode: game.coverUrl ? 'url' : game.coverFileId ? 'upload' : 'none',
     coverUrl: game.coverUrl ?? '',
     coverFileId: game.coverFileId,
@@ -91,13 +91,6 @@ function initialState(game: Game | undefined, platforms: string[], section: Sect
     score: null,
     comment: '',
   };
-}
-
-function parseHours(s: string): number | null {
-  const t = s.trim().replace(',', '.');
-  if (t === '') return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : Number.NaN;
 }
 
 function toInput(f: FormState): GameInput {
@@ -328,7 +321,7 @@ function GameFormView({ game, section }: { game: Game | undefined; section: Sect
           </div>
 
           {form.status !== 'planned' && (
-            <div className="field-row">
+            <>
               <label className="field">
                 <span className="field-label">
                   {form.status === 'playing' ? 'Дата (необязательно)' : text.finishedLabel}
@@ -342,18 +335,20 @@ function GameFormView({ game, section }: { game: Game | undefined; section: Sect
                 />
                 <FieldError message={errors.finishedAt} />
               </label>
-              <label className="field field-narrow">
-                <span className="field-label">Часы</span>
-                <input
-                  className="input"
-                  inputMode="decimal"
-                  value={form.hours}
-                  onChange={(e) => set('hours', e.target.value)}
-                  placeholder="—"
-                />
-                <FieldError message={errors.hours} />
-              </label>
-            </div>
+              {section === 'games' && (
+                <label className="field">
+                  <span className="field-label">Сколько часов наиграли</span>
+                  <input
+                    className="input"
+                    inputMode="decimal"
+                    value={form.hours}
+                    onChange={(e) => set('hours', e.target.value)}
+                    placeholder="Например, 40"
+                  />
+                  <FieldError message={errors.hours} />
+                </label>
+              )}
+            </>
           )}
         </Section>
 

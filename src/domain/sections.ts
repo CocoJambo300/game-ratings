@@ -43,7 +43,8 @@ interface SectionText {
   sortFinished: string;
   pickTitle: string;
   pickStart: string;
-  hoursLabel: string;
+  /** null — hours are not tracked in this section. */
+  hoursLabel: string | null;
   topTitle: string;
   statsEmpty: string;
   completedLabel: string;
@@ -95,7 +96,7 @@ export const SECTION_TEXT: Record<Section, SectionText> = {
     sortFinished: 'По дате просмотра',
     pickTitle: 'Что посмотреть?',
     pickStart: 'Начинаем смотреть',
-    hoursLabel: 'просмотрено',
+    hoursLabel: null,
     topTitle: 'Топ кино',
     statsEmpty: 'Статистика появится, когда добавите просмотренное',
     completedLabel: 'посмотрели',

@@ -29,6 +29,19 @@ export function formatHours(hours: number | null): string {
   return `${String(rounded).replace('.', ',')} ч`;
 }
 
+/** Hours as typed in a field: 118.5 → '118,5'; null → ''. */
+export function hoursToField(hours: number | null): string {
+  return hours === null ? '' : String(hours).replace('.', ',');
+}
+
+/** '118,5' → 118.5; '' → null; not a number → NaN. One decimal place, like on the server. */
+export function parseHours(s: string): number | null {
+  const t = s.trim().replace(',', '.');
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? Math.round(n * 10) / 10 : Number.NaN;
+}
+
 export function yearOf(isoDate: string | null): number | null {
   if (!isoDate) return null;
   const year = Number(isoDate.slice(0, 4));

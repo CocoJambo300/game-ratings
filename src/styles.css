@@ -258,15 +258,6 @@ input[type='date'].input {
   margin-bottom: 0;
 }
 
-.field-row {
-  display: flex;
-  gap: 10px;
-}
-
-.field-narrow {
-  flex: 0 0 96px;
-}
-
 .field-label {
   font-size: 14px;
   color: var(--hint);
@@ -732,6 +723,11 @@ input[type='date'].input {
   background: var(--section-bg);
   border-radius: var(--radius);
   padding: 14px;
+}
+
+/* Three tiles (no hours in «Кино»): the first one takes the whole row. */
+.tile:first-child:nth-last-child(3) {
+  grid-column: 1 / -1;
 }
 
 .tile-value {
