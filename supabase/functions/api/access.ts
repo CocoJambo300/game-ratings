@@ -13,6 +13,7 @@ import {
   PLUS_STARS,
   parseGroupName,
   parseSections,
+  SUPPORT_STARS,
   type Group,
   type Groups,
   type Limits,
@@ -25,12 +26,16 @@ import type { Notify } from './notify.ts';
 import type { Repo } from './repo.ts';
 import { handle } from './service.ts';
 
-/** Same amounts as SUPPORT_STARS in src/domain/access.ts. */
-export const SUPPORT_STARS = [50, 100, 250];
+/** Actions that change something: counted, see DAILY_LIMITS. */
+const WRITES = new Set([
+  'createGame', 'updateGame', 'deleteGame', 'setMyRating', 'setReaction', 'setSeasons', 'rateEpisode',
+  'setSections', 'renameGroup', 'leaveGroup', 'removeMember', 'supportLink', 'newGroupLink',
+]);
+const TOO_MANY = 'Слишком много действий за день. Попробуйте завтра.';
 
 /** Same shape as Access in src/domain/access.ts. */
 export type Access =
-  | { status: 'none' }
+  | { status: 'none'; newGroupStars: number }
   | ({ status: 'rejected' } & Common)
   | ({ status: 'invite'; link: string } & Common)
   | ({
@@ -42,7 +47,6 @@ export type Access =
       /** Ids of the members this person may remove; empty for everyone but the creator. */
       removable: number[];
       plus: boolean;
-      stars: number;
       limits: Limits;
       sections: string[];
       /** May open the panel with statistics. */
@@ -56,6 +60,8 @@ interface Common {
   groups: { id: number; name: string; sections: string[]; others: string[] }[];
   /** Price of starting one more group; 0 when it is free. */
   newGroupStars: number;
+  /** Total support of the group in Telegram Stars. */
+  stars: number;
 }
 
 export interface AccessDeps {
@@ -89,9 +95,10 @@ function accessOf(
   group: Group | null,
   list: Group[],
   userId: number,
-  { owners, newGroupStars }: Pick<AccessDeps, 'owners' | 'newGroupStars'>,
+  owners: AccessDeps['owners'],
+  newGroupStars: number,
 ): Access {
-  if (!group) return { status: 'none' };
+  if (!group) return { status: 'none', newGroupStars };
   const common: Common = {
     groupId: group.id,
     // A stable order, unlike that of `list`.
@@ -103,7 +110,8 @@ function accessOf(
         sections: g.sections,
         others: g.members.filter((m) => m.id !== userId).map((m) => m.name),
       })),
-    newGroupStars: hasOwnGroup(list, userId) ? newGroupStars : 0,
+    newGroupStars,
+    stars: group.stars,
   };
   if (group.status !== 'approved') return { status: group.status, ...common };
   const session = sessionOf(group, userId);
@@ -118,7 +126,6 @@ function accessOf(
       removable:
         group.creatorId === userId ? session.others.map((m) => m.id).filter((id) => !isHost(group, owners, id)) : [],
       plus: hasPlus(group),
-      stars: group.stars,
       limits: limitsOf(group),
       sections: group.sections,
       admin: owners?.[0].id === userId,
@@ -142,11 +149,17 @@ export async function dispatch(
   // when the person has switched groups elsewhere.
   let group = (input.group === undefined ? list[0] : list.find((g) => g.id === input.group)) ?? null;
 
+  const view = async (of: Group | null, all: Group[]) =>
+    accessOf(of, all, user.id, owners, (await groups.countStarted(user.id)) > 0 ? deps.newGroupStars : 0);
+
   /** The state after a change; without an id, of the group opened last. */
   const accessNow = async (groupId?: number) => {
     const fresh = await groups.list(user.id);
-    return accessOf(fresh.find((g) => g.id === groupId) ?? fresh[0] ?? null, fresh, user.id, deps);
+    return view(fresh.find((g) => g.id === groupId) ?? fresh[0] ?? null, fresh);
   };
+
+  if (WRITES.has(action) && !(await groups.useQuota(user.id, 'write'))) throw new ApiError('VALIDATION', TOO_MANY);
+  if (action === 'uploadCover' && !(await groups.useQuota(user.id, 'cover'))) throw new ApiError('VALIDATION', TOO_MANY);
 
   switch (action) {
     case 'access': {
@@ -159,14 +172,14 @@ export async function dispatch(
         await groups.rename(user.id, group.id, name);
         me.name = name;
       }
-      return accessOf(group, list, user.id, deps);
+      return view(group, list);
     }
 
     case 'openGroup': {
       const target = list.find((g) => g.id === input.id);
       if (!target) throw new ApiError('VALIDATION', 'Вы больше не в этой группе');
       await groups.open(user.id, target.id);
-      return accessOf(target, list, user.id, deps);
+      return view(target, list);
     }
 
     case 'adminStats':
@@ -181,15 +194,19 @@ export async function dispatch(
       // An app opened before the choice existed sends nothing: everything is on.
       const sections = input.sections === undefined ? ALL_SECTIONS : parseSections(input.sections);
       if (!sections) throw new ApiError('VALIDATION', 'Выберите, что будете вести');
-      const id = await groups.create({ id: user.id, name: displayName(user) }, sections, another ? MAX_FREE_GROUPS : 1);
-      if (id === null && another)
+      const started = await groups.countStarted(user.id);
+      if (started > 0 && deps.newGroupStars > 0)
+        throw new ApiError('VALIDATION', `Бесплатная группа у вас уже есть. Ещё одна стоит ${deps.newGroupStars} ⭐: откройте приложение заново.`);
+      if (!(await groups.useQuota(user.id, 'group'))) throw new ApiError('VALIDATION', TOO_MANY);
+      const id = await groups.create({ id: user.id, name: displayName(user) }, sections, started > 0 ? MAX_FREE_GROUPS : 1);
+      if (id === null && started > 0)
         throw new ApiError('VALIDATION', `Своих групп может быть не больше ${MAX_FREE_GROUPS}`);
       return accessNow(id ?? undefined);
     }
 
     // The next own groups: the bot creates one when the payment arrives.
     case 'newGroupLink': {
-      if (deps.newGroupStars === 0 || !hasOwnGroup(list, user.id)) throw new ApiError('VALIDATION', FREE_NOW);
+      if (deps.newGroupStars === 0 || (await groups.countStarted(user.id)) === 0) throw new ApiError('VALIDATION', FREE_NOW);
       const sections = parseSections(input.sections);
       if (!sections) throw new ApiError('VALIDATION', 'Выберите, что будете вести');
       const url = await telegram('createInvoiceLink', {
@@ -256,7 +273,7 @@ export async function dispatch(
       // Telegram Stars: currency XTR, no payment provider.
       const url = await telegram('createInvoiceLink', {
         title: 'Поддержать автора',
-        description: `Когда ваша группа наберёт ${PLUS_STARS} звёзд, лимиты навсегда вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек.`,
+        description: `Когда ваша группа наберёт ${PLUS_STARS} звёзд, лимиты вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек.`,
         payload: `support:${group.id}`,
         currency: 'XTR',
         prices: [{ label: 'Поддержка', amount: stars }],

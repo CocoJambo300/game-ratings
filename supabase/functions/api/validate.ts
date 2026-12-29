@@ -9,7 +9,8 @@ export const LIMITS = {
   /** Same numbers as in the checks of games.seasons and episode_ratings. */
   seasons: 50,
   episodes: 300,
-  coverBytes: 2 * 1024 * 1024,
+  /** The app sends 480 px, a few dozen kilobytes. Same number as the limit of the bucket. */
+  coverBytes: 300 * 1024,
 } as const;
 
 export const STATUSES = ['completed', 'playing', 'planned', 'dropped'] as const;

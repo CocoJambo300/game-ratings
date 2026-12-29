@@ -250,7 +250,7 @@ export async function handle(
         throw new ApiError('VALIDATION', 'Пустая картинка');
       // base64 is 4/3 of the size: reject oversized payloads before decoding.
       if (input.data.length > Math.ceil((LIMITS.coverBytes * 4) / 3) + 4)
-        throw new ApiError('VALIDATION', 'Картинка больше 2 МБ');
+        throw new ApiError('VALIDATION', 'Картинка слишком большая');
       let bytes: Uint8Array;
       try {
         bytes = decodeBase64(input.data);

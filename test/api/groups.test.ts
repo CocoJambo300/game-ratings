@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { limitsOf, MAX_FREE_GROUPS, MAX_MEMBERS, NEW_GROUP_STARS, type Group, type Groups } from '../../supabase/functions/_shared/groups.ts';
+import { DAILY_LIMITS, limitsOf, MAX_FREE_GROUPS, MAX_MEMBERS, NEW_GROUP_STARS, type Group, type Groups } from '../../supabase/functions/_shared/groups.ts';
 import { dispatch, type AccessDeps } from '../../supabase/functions/api/access.ts';
 import type { Member } from '../../supabase/functions/api/members.ts';
 import { createSupabaseRepo } from '../../supabase/functions/api/supabaseRepo.ts';
@@ -115,8 +115,17 @@ class FakeGroups implements Groups {
     this.groups.find((g) => g.id === id)!.name = name;
   }
   async create(user: Member, sections: string[], max: number) {
-    const own = (await this.list(user.id)).filter((g) => g.createdBy === user.id);
-    return own.length >= max ? null : this.add(user, sections);
+    return (await this.countStarted(user.id)) >= max ? null : this.add(user, sections);
+  }
+  async countStarted(id: number) {
+    return this.groups.filter((g) => g.createdBy === id).length;
+  }
+  used: Record<string, number> = {};
+  async useQuota(id: number, kind: keyof typeof DAILY_LIMITS) {
+    const key = `${id} ${kind}`;
+    if ((this.used[key] ?? 0) >= DAILY_LIMITS[kind]) return false;
+    this.used[key] = (this.used[key] ?? 0) + 1;
+    return true;
   }
   private add(user: Member, sections: string[]) {
     const id = this.next++;
@@ -128,6 +137,7 @@ class FakeGroups implements Groups {
   async createPaid(charge: string, user: Member, stars: number, sections: string[]) {
     if (this.charges.has(charge)) return null;
     this.charges.add(charge);
+    this.paidFor.set(charge, [this.next, stars]);
     const id = this.add(user, sections);
     this.groups.at(-1)!.stars = stars;
     return id;
@@ -172,6 +182,16 @@ class FakeGroups implements Groups {
     const id = groupId ?? (await this.list(userId))[0]?.id;
     const g = this.groups.find((x) => x.id === id);
     if (g) g.stars += stars;
+    if (g) this.paidFor.set(charge, [g.id, stars]);
+    return true;
+  }
+  private paidFor = new Map<string, [number, number]>();
+  async refund(charge: string) {
+    const [id, stars] = this.paidFor.get(charge) ?? [];
+    if (id === undefined) return false;
+    this.paidFor.delete(charge);
+    const g = this.groups.find((x) => x.id === id);
+    if (g) g.stars -= stars!;
     return true;
   }
   async ping() {}
@@ -213,6 +233,13 @@ const say = (id: number, text: string) =>
   bot({ message: { message_id: 1, chat: { id, type: 'private' }, from: { id, first_name: `Имя${id}` }, text } });
 const press = (id: number, data: string) =>
   bot({ callback_query: { id: 'q', from: { id, first_name: `Имя${id}` }, data, message: { message_id: 7, chat: { id, type: 'private' }, text: 'Заявка' } } });
+
+/** Telegram's last question before taking the stars. */
+async function mayPay(id: number, invoice_payload: string, total_amount: number, currency = 'XTR'): Promise<boolean> {
+  await bot({ pre_checkout_query: { id: 'p', from: { id }, currency, total_amount, invoice_payload } });
+  expect(sent.at(-1)!.method).toBe('answerPreCheckoutQuery');
+  return sent.at(-1)!.body.ok;
+}
 
 /** Somebody opens the current invitation of `from`'s list. */
 async function join(from: number, id: number): Promise<void> {
@@ -257,7 +284,7 @@ describe('access', () => {
   });
 
   it('new list → invitation → shared list, without anybody’s approval', async () => {
-    expect(await api(10, 'access')).toEqual({ status: 'none' });
+    expect(await api(10, 'access')).toMatchObject({ status: 'none' });
     const access = await api(10, 'requestAccess');
     expect(access.status).toBe('invite');
     // A second tap does not create another list.
@@ -358,7 +385,7 @@ describe('groups of up to five', () => {
     expect(access.invite).toBeNull();
     expect(access.session.others.map((m: Member) => m.id)).toEqual([10, 11, 12, 13]);
     for (const link of links) await press(15, `join:${link.split('start=')[1]}`);
-    expect(await api(15, 'access')).toEqual({ status: 'none' });
+    expect(await api(15, 'access')).toMatchObject({ status: 'none' });
 
     // A free place brings a new link; the rest keep their list and are told.
     sent.length = 0;
@@ -400,7 +427,7 @@ describe('groups of up to five', () => {
     expect(await api(30, 'access', {}, 'guest')).toMatchObject({ canLeave: true, admin: false, session: { me: { name: '@guest' }, others: OWNERS } });
     expect(await api(1, 'access', {}, 'someone')).toMatchObject({ canLeave: false, session: { me: OWNERS[0] } });
     await expect(api(1, 'leaveGroup')).rejects.toMatchObject({ code: 'VALIDATION' });
-    expect(await api(30, 'leaveGroup')).toEqual({ status: 'none' });
+    expect(await api(30, 'leaveGroup')).toMatchObject({ status: 'none' });
     expect((await api(2, 'access')).session.others).toEqual([OWNERS[0]]);
   });
 
@@ -420,11 +447,11 @@ describe('groups of up to five', () => {
     const access = await api(10, 'removeMember', { userId: 12 });
     expect(access.session.others.map((m: Member) => m.id)).toEqual([11, 13]);
     expect(sent.map((s) => s.body.chat_id)).toEqual([12, 11, 13]);
-    expect(await api(12, 'access')).toEqual({ status: 'none' });
+    expect(await api(12, 'access')).toMatchObject({ status: 'none' });
     await expect(api(12, 'listGames')).rejects.toMatchObject({ code: 'FORBIDDEN' });
     // The old link does not let them back in.
     await press(12, `join:${invite.split('start=')[1]}`);
-    expect(await api(12, 'access')).toEqual({ status: 'none' });
+    expect(await api(12, 'access')).toMatchObject({ status: 'none' });
 
     await api(10, 'leaveGroup');
     expect((await api(11, 'access')).removable).toEqual([13]);
@@ -490,7 +517,7 @@ describe('several groups', () => {
     await press(10, 'new');
     const choices = sent.at(-1)!.body.reply_markup.inline_keyboard.flat();
     expect(choices.map((b: Row) => b.text)).toEqual(['Игры, Кино', 'Игры', 'Кино']);
-    expect(await api(10, 'access')).toEqual({ status: 'none' }); // only asked so far
+    expect(await api(10, 'access')).toMatchObject({ status: 'none' }); // only asked so far
 
     await press(10, choices[2].callback_data);
     const access = await api(10, 'access');
@@ -526,15 +553,24 @@ describe('several groups', () => {
     expect(await api(10, 'access')).toMatchObject({ groupId: 2, newGroupStars: 250 });
     // No way around the payment.
     expect((await api(10, 'requestAccess', { sections: ['games'], another: true })).groups).toHaveLength(1);
+    // Not by leaving the group and coming back either.
+    const code = (await api(11, 'access')).invite.split('start=')[1];
+    expect(code).toBeTruthy();
+    expect(await api(10, 'leaveGroup')).toEqual({ status: 'none', newGroupStars: 250 });
+    await expect(api(10, 'requestAccess', { sections: ['games'] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await press(10, 'new:games');
+    expect(await api(10, 'access')).toMatchObject({ status: 'none' });
+    await join(11, 10);
+    expect((await api(10, 'access')).groups).toHaveLength(1);
 
     await expect(api(10, 'newGroupLink', { sections: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
     await api(10, 'newGroupLink', { sections: ['cinema'] });
     const { payload, prices } = sent.at(-1)!.body;
     expect(prices).toEqual([expect.objectContaining({ amount: 250 })]);
-    await bot({ pre_checkout_query: { id: 'p', invoice_payload: payload } });
-    expect(sent.at(-1)!.body.ok).toBe(true);
-    await bot({ pre_checkout_query: { id: 'p', invoice_payload: 'other' } });
-    expect(sent.at(-1)!.body.ok).toBe(false);
+    expect(await mayPay(10, payload, 250)).toBe(true);
+    // Another currency, an old price, something unknown.
+    for (const [what, stars, currency] of [[payload, 250, 'USD'], [payload, 100], ['group:x', 250], ['other', 250]] as const)
+      expect(await mayPay(10, what, stars, currency)).toBe(false);
     expect((await api(10, 'access')).groups).toHaveLength(1); // not paid yet
 
     await pay(10, payload, 'x');
@@ -545,6 +581,21 @@ describe('several groups', () => {
     expect(await api(10, 'access')).toMatchObject({ status: 'ready', plus: true, stars: 250, sections: ['cinema'], limits: { games: 1000 } });
     // The stars went to the new group only.
     expect(await api(10, 'access', { group: 2 })).toMatchObject({ plus: false, stars: 0 });
+
+    // A refund takes the limits back, once.
+    const refund = () =>
+      bot({
+        message: {
+          message_id: 1,
+          chat: { id: 10, type: 'private' },
+          refunded_payment: { total_amount: 250, telegram_payment_charge_id: 'x' },
+        },
+      });
+    sent.length = 0;
+    await refund();
+    await refund();
+    expect(sent.map((s) => s.body.chat_id)).toEqual([10, 1]);
+    expect(await api(10, 'access', { group: 3 })).toMatchObject({ plus: false, stars: 0, limits: { games: 200 } });
   });
 
   it('joining is free for those who already have a list, and their first own group is free too', async () => {
@@ -739,13 +790,13 @@ describe('limits, leaving, support', () => {
   });
 
   it('leaves the list to the partner, then deletes it with the last one', async () => {
-    expect(await api(10, 'leaveGroup')).toEqual({ status: 'none' });
+    expect(await api(10, 'leaveGroup')).toMatchObject({ status: 'none' });
     expect(sent.at(-1)!.body.chat_id).toBe(11);
     expect(removed).toEqual([]);
     expect((await api(11, 'access')).status).toBe('invite');
     await api(11, 'leaveGroup');
     expect(removed).toEqual([2]);
-    expect(await api(11, 'access')).toEqual({ status: 'none' });
+    expect(await api(11, 'access')).toMatchObject({ status: 'none' });
   });
 
   it('takes support in Stars and only in the offered amounts', async () => {
@@ -753,8 +804,10 @@ describe('limits, leaving, support', () => {
     expect(sent.at(-1)!.body).toMatchObject({ currency: 'XTR', prices: [{ amount: 100 }] });
     await expect(api(10, 'supportLink', { stars: 1 })).rejects.toMatchObject({ code: 'VALIDATION' });
 
-    await bot({ pre_checkout_query: { id: 'p', invoice_payload: 'support' } });
-    expect(sent.at(-1)).toMatchObject({ method: 'answerPreCheckoutQuery', body: { ok: true } });
+    expect([await mayPay(10, 'support:2', 100), await mayPay(10, 'support', 50)]).toEqual([true, true]);
+    // Wrong amount, a group that is gone, somebody else's group, a person without any.
+    for (const [id, what, stars] of [[10, 'support:2', 1], [10, 'support:99', 100], [99, 'support:2', 100], [99, 'support', 100]] as const)
+      expect(await mayPay(id, what, stars)).toBe(false);
     await bot({
       message: {
         message_id: 1,
@@ -763,6 +816,26 @@ describe('limits, leaving, support', () => {
       },
     });
     expect(sent.slice(-2).map((s) => s.body.chat_id)).toEqual([10, 1]);
+  });
+
+  it('does not let one person flood the app or its owner', async () => {
+    groups.used['10 write'] = DAILY_LIMITS.write - 1;
+    await api(10, 'createGame', { game });
+    for (const action of ['createGame', 'setReaction', 'renameGroup'])
+      await expect(api(10, action, { game, name: 'x' })).rejects.toMatchObject({ message: expect.stringContaining('завтра') });
+    expect(await api(10, 'listGames')).toHaveLength(1); // reading is not limited
+    await api(11, 'createGame', { game });
+    groups.used['10 cover'] = DAILY_LIMITS.cover;
+    await expect(api(10, 'uploadCover', { data: btoa('x'), mime: 'image/jpeg' })).rejects.toMatchObject({ code: 'VALIDATION' });
+
+    sent.length = 0;
+    for (let i = 0; i < 8; i++) await say(10, '/paysupport вопрос');
+    expect(sent.filter((s) => s.body.chat_id === 1)).toHaveLength(DAILY_LIMITS.question);
+  });
+
+  it('shows the terms', async () => {
+    await say(10, '/terms');
+    expect(sent.at(-1)!.body.text).toMatch(/250 звёзд[^]*1000 записей и 500[^]*\/paysupport/);
   });
 
   it('passes a payment question to the owner and greets everyone else', async () => {

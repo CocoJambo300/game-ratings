@@ -67,7 +67,11 @@ export interface Limits {
 export const NEW_GROUP_STARS = 250;
 /** While they are free, a person can be in this many groups they have started. */
 export const MAX_FREE_GROUPS = 3;
-/** This much support in total raises the limits for good. */
+/** Amounts of support on offer. Same as in src/domain/access.ts. */
+export const SUPPORT_STARS = [50, 100, 250];
+/** What one person may do in a day: far more than anybody needs, but not without end. */
+export const DAILY_LIMITS = { write: 2000, cover: 300, group: 5, question: 5 } as const;
+/** This much support in total raises the limits. */
 export const PLUS_STARS = 250;
 export const FREE_LIMITS: Limits = { games: 200, covers: 100 };
 export const PLUS_LIMITS: Limits = { games: 1000, covers: 500 };
@@ -101,10 +105,14 @@ export interface Groups {
   open(userId: number, groupId: number): Promise<void>;
   /** Adds the two ALLOWED_USERS to the home group (safe to repeat). */
   ensureHome(members: [Member, Member]): Promise<void>;
-  /** Id of the new free group, or null if the person already has `max` own ones. */
+  /** Id of the new free group, or null if the person has already started `max` of them. */
   create(user: Member, sections: string[], max: number): Promise<number | null>;
   setSections(groupId: number, sections: string[]): Promise<void>;
   setName(groupId: number, name: string): Promise<void>;
+  /** Groups the person has started that still exist, even if they have left them. */
+  countStarted(userId: number): Promise<number>;
+  /** Counts one more action of today; false when there have been too many. */
+  useQuota(userId: number, kind: keyof typeof DAILY_LIMITS): Promise<boolean>;
   /** Creates a group that has been paid for; null if this payment has already been counted. */
   createPaid(chargeId: string, user: Member, stars: number, sections: string[]): Promise<number | null>;
   /** Changes the name of a member. */
@@ -117,6 +125,8 @@ export interface Groups {
   remove(creatorId: number, userId: number, groupId: number): Promise<boolean>;
   /** Returns false if this payment has already been counted. */
   recordPayment(chargeId: string, userId: number, stars: number, groupId?: number): Promise<boolean>;
+  /** Takes a refunded payment away from its group; false if it is unknown or already refunded. */
+  refund(chargeId: string): Promise<boolean>;
   /** Cheap query for the keep-alive ping. */
   ping(): Promise<void>;
 }
@@ -225,6 +235,16 @@ export function createGroups(db: SupabaseClient): Groups {
       const { error } = await db.from('groups').update({ name }).eq('id', groupId);
       check('setName', error);
     },
+    async countStarted(userId) {
+      const { count, error } = await db.from('groups').select('id', { count: 'exact', head: true }).eq('created_by', userId);
+      check('countStarted', error);
+      return count ?? 0;
+    },
+    async useQuota(userId, kind) {
+      const { data, error } = await db.rpc('use_quota', { p_user: userId, p_kind: kind, p_max: DAILY_LIMITS[kind] });
+      check('use_quota', error);
+      return data as boolean;
+    },
     async createPaid(chargeId, user, stars, sections) {
       const { data, error } = await db.rpc('create_paid_group', {
         p_charge: chargeId,
@@ -287,6 +307,16 @@ export function createGroups(db: SupabaseClient): Groups {
       });
       check('record_payment', error);
       return data as boolean;
+    },
+    async refund(chargeId) {
+      const { data, error } = await db
+        .from('payments')
+        .update({ group_id: null, refunded_at: new Date().toISOString() })
+        .eq('charge_id', chargeId)
+        .is('refunded_at', null)
+        .select('charge_id');
+      check('refund', error);
+      return (data ?? []).length > 0;
     },
     async ping() {
       const { error } = await db.from('groups').select('id').limit(1);

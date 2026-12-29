@@ -393,7 +393,7 @@ describe('service', () => {
     await expectApiError(handle('uploadCover', { data: btoa('x'), mime: 'image/gif' }, session, repo), 'VALIDATION');
     await expectApiError(handle('uploadCover', { data: '', mime: 'image/jpeg' }, session, repo), 'VALIDATION');
     await expectApiError(
-      handle('uploadCover', { data: 'A'.repeat(3_000_000), mime: 'image/jpeg' }, session, repo),
+      handle('uploadCover', { data: 'A'.repeat(500_000), mime: 'image/jpeg' }, session, repo),
       'VALIDATION',
     );
     await expectApiError(handle('getCoverUrl', { fileId: '../secret' }, session, repo), 'VALIDATION');

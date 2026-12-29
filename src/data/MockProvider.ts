@@ -201,12 +201,12 @@ export class MockProvider implements DataProvider {
       { id: 1, name: this.names[1], sections: this.sections, others },
       ...(this.secondGroup ? [{ id: 2, name: this.names[2], sections: this.sections, others: [] }] : []),
     ];
-    const common = { groupId: this.groupId, groups, newGroupStars: 250 };
+    const common = { groupId: this.groupId, groups, newGroupStars: 250, stars: 100 };
     if (this.access === 'ready')
-      return { status: 'ready', ...common, session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, removable: this.meId === 1 ? this.members.slice(1).map((m) => m.id) : [], plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
+      return { status: 'ready', ...common, session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, removable: this.meId === 1 ? this.members.slice(1).map((m) => m.id) : [], plus: false, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
     await this.tick();
     if (this.access === 'invite') return { status: 'invite', link: invite, ...common };
-    return this.access === 'none' ? { status: 'none' } : { status: this.access, ...common };
+    return this.access === 'none' ? { status: 'none', newGroupStars: 0 } : { status: this.access, ...common };
   }
 
   setSections(sections: Section[]): Promise<Access> {

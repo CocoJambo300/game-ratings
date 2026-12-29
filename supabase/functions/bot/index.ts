@@ -37,8 +37,8 @@ Deno.serve(async (req) => {
     if (update) await handleUpdate(update, deps);
   } catch (e) {
     console.error(e);
-    // A paid update must not be lost: let Telegram deliver it again (it is counted once).
-    if (update?.message?.successful_payment) return new Response('retry', { status: 500 });
+    // Payments and refunds must not be lost: let Telegram deliver them again (they are counted once).
+    if (update?.message?.successful_payment || update?.message?.refunded_payment) return new Response('retry', { status: 500 });
   }
   // Otherwise 200, or Telegram keeps retrying the same update.
   return new Response('ok');

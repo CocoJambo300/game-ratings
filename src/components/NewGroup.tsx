@@ -5,6 +5,7 @@ import { PLUS_LIMITS, type ReadyAccess } from '../domain/access';
 import { SECTIONS, type Section as SectionKey } from '../domain/sections';
 import { haptic, payInvoice } from '../telegram/webapp';
 import { FieldError, Section } from './common';
+import { Terms } from './Terms';
 import { SectionPicker } from './SectionPicker';
 
 /** Starts one more group. The server sets the price; 0 means free. */
@@ -63,6 +64,7 @@ export function NewGroup({ access }: { access: ReadyAccess }) {
         <p className="hint footnote">Оплата прошла. Группа вот-вот появится: закройте приложение и откройте снова.</p>
       )}
       <FieldError message={error ?? undefined} />
+      {price > 0 && <Terms />}
     </Section>
   );
 }

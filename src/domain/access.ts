@@ -9,7 +9,8 @@ export interface Limits {
 
 /** How far the current person has got to a shared list. Same shape as in supabase/functions/api/access.ts. */
 export type Access =
-  | { status: 'none' }
+  /** `newGroupStars` is not 0 if they have already had their free group and it still exists. */
+  | { status: 'none'; newGroupStars: number }
   | ({ status: 'rejected' } & GroupAccess)
   /** The list is created, but nobody else has joined yet. */
   | ({ status: 'invite'; link: string } & GroupAccess)
@@ -30,6 +31,8 @@ interface GroupAccess {
   groups: GroupInfo[];
   /** Price of starting one more group; 0 when it is free. */
   newGroupStars: number;
+  /** Total support of the group in Telegram Stars. */
+  stars: number;
 }
 
 /** One line for the switcher. Two groups may have the same name, so the members are there too. */
@@ -51,8 +54,6 @@ export interface ReadyAccess extends GroupAccess {
   removable: UserId[];
   /** The limits are already raised. */
   plus: boolean;
-  /** Total support of the group in Telegram Stars. */
-  stars: number;
   limits: Limits;
   /** Categories the group keeps track of; never empty. */
   sections: Section[];
@@ -63,7 +64,7 @@ export interface ReadyAccess extends GroupAccess {
 /** Same number as in supabase/functions/_shared/groups.ts. */
 export const MAX_MEMBERS = 5;
 
-/** Same amounts as in supabase/functions/api/access.ts. */
+/** Same amounts as in supabase/functions/_shared/groups.ts. */
 export const SUPPORT_STARS = [50, 100, 250] as const;
 
 /** Same numbers as in supabase/functions/_shared/groups.ts. */

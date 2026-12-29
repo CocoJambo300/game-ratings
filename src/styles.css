@@ -1061,6 +1061,10 @@ input[type='date'].input {
   font-size: 14px;
 }
 
+.terms {
+  margin-top: 12px;
+}
+
 .privacy summary {
   color: var(--link);
   cursor: pointer;

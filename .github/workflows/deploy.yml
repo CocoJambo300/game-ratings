@@ -26,6 +26,8 @@ concurrency:
 
 jobs:
   backend:
+    # Nothing reaches the live database until the tests have passed.
+    needs: frontend
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

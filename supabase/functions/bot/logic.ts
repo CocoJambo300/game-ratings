@@ -12,6 +12,7 @@ import {
   PLUS_STARS,
   sectionsText,
   shareUrl,
+  SUPPORT_STARS,
   type Group,
   type Groups,
 } from '../_shared/groups.ts';
@@ -39,11 +40,12 @@ interface Message {
   from?: User;
   text?: string;
   successful_payment?: { total_amount: number; telegram_payment_charge_id: string; invoice_payload: string };
+  refunded_payment?: { total_amount: number; telegram_payment_charge_id: string };
 }
 export interface Update {
   message?: Message;
   callback_query?: { id: string; from: User; data?: string; message?: Message };
-  pre_checkout_query?: { id: string; invoice_payload: string };
+  pre_checkout_query?: { id: string; from: User; currency: string; total_amount: number; invoice_payload: string };
 }
 
 /** Invoices of api/access.ts: support of a group ("support" in older ones) and one more group with its sections. */
@@ -75,16 +77,40 @@ function invitation(group: Group, code: string) {
   };
 }
 
+/** Same terms as in src/components/Terms.tsx. */
+const TERMS = `Условия покупок
+
+Звёздами Telegram можно поддержать автора или создать ещё одну группу. Платёж разовый: подписки и автоматических списаний нет.
+
+Когда группа наберёт ${PLUS_STARS} звёзд, её лимиты вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек. У новой платной группы они такие сразу.
+
+Лимиты принадлежат группе, а не человеку, и действуют, пока работает приложение. Если удалить группу, они пропадут вместе с ней. После возврата звёзд лимиты снова станут обычными, записи останутся.
+
+Вопрос об оплате или возврате: /paysupport и текст вопроса.`;
+
+/** Invoices do not expire by themselves: the last moment to refuse one that no longer makes sense. */
+async function isPayable(query: NonNullable<Update['pre_checkout_query']>, deps: BotDeps): Promise<boolean> {
+  const { currency, total_amount, invoice_payload } = query;
+  if (currency !== 'XTR') return false;
+  const sections = GROUP_RE.exec(invoice_payload)?.[1];
+  if (sections !== undefined)
+    return deps.newGroupStars > 0 && total_amount === deps.newGroupStars && parseSections(sections.split(',')) !== null;
+  const support = SUPPORT_RE.exec(invoice_payload);
+  if (!support || !SUPPORT_STARS.includes(total_amount)) return false;
+  const mine = (await deps.groups.list(query.from.id)).filter((g) => g.status === 'approved');
+  return support[1] === undefined ? mine.length > 0 : mine.some((g) => g.id === Number(support[1]));
+}
+
 const SECTION_CHOICES = [ALL_SECTIONS, ...ALL_SECTIONS.map((s) => [s])];
 
 export async function handleUpdate(update: Update, deps: BotDeps): Promise<void> {
   if (update.pre_checkout_query) {
-    const { id, invoice_payload } = update.pre_checkout_query;
-    const ok = SUPPORT_RE.test(invoice_payload) || GROUP_RE.test(invoice_payload);
+    const { id } = update.pre_checkout_query;
+    const ok = await isPayable(update.pre_checkout_query, deps);
     await deps.telegram('answerPreCheckoutQuery', {
       pre_checkout_query_id: id,
       ok,
-      ...(!ok && { error_message: 'Счёт устарел' }),
+      ...(!ok && { error_message: 'Счёт устарел. Закройте его и создайте новый в приложении.' }),
     });
   } else if (update.callback_query) {
     await handleCallback(update.callback_query, deps);
@@ -128,13 +154,29 @@ async function handleMessage(message: Message, deps: BotDeps): Promise<void> {
     return;
   }
 
+  const refunded = message.refunded_payment;
+  if (refunded) {
+    if (!(await groups.refund(refunded.telegram_payment_charge_id))) return;
+    await send('Звёзды возвращены. Лимиты, которые они давали, больше не действуют, записи остались.');
+    if (owners) await send(`↩️ Возврат: ${refunded.total_amount} звёзд\n${who}`, undefined, owners[0].id);
+    return;
+  }
+
   const [command, ...rest] = (message.text ?? '').trim().split(/\s+/);
   const args = rest.join(' ');
 
-  // Bots that take payments must answer /paysupport.
+  // Bots that take payments must answer /terms and /paysupport.
+  if (command === '/terms') {
+    await send(TERMS);
+    return;
+  }
   if (command === '/paysupport') {
     if (!args || !owners) {
       await send('Вопрос об оплате? Напишите его одним сообщением: /paysupport и текст вопроса.');
+      return;
+    }
+    if (!(await groups.useQuota(chatId, 'question'))) {
+      await send('Сегодня вы уже отправили несколько вопросов. Автор их получил, новый можно задать завтра.');
       return;
     }
     const passed = await send(`💬 Вопрос об оплате\n${who}\n\n${args.slice(0, 1000)}`, undefined, owners[0].id);
@@ -201,9 +243,9 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
 
   if (kind === 'new') {
     const me = { id: query.from.id, name: displayName(query.from) };
-    const own = (await groups.list(me.id)).filter((g) => g.createdBy === me.id).length;
+    const own = await groups.countStarted(me.id);
     if (own > 0 && newGroupStars > 0) {
-      await answer(`Ещё одна группа стоит ${newGroupStars} ⭐. Создать её можно в настройках приложения.`);
+      await answer(`Ещё одна группа стоит ${newGroupStars} ⭐. Создать её можно в приложении.`);
       return;
     }
     const max = newGroupStars > 0 ? 1 : MAX_FREE_GROUPS;
@@ -223,6 +265,10 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
           inline_keyboard: SECTION_CHOICES.map((s) => [{ text: sectionsText(s), callback_data: `new:${s.join(',')}` }]),
         },
       });
+      return;
+    }
+    if (!(await groups.useQuota(me.id, 'group'))) {
+      await answer('Слишком много новых групп за день. Попробуйте завтра.');
       return;
     }
     const id = await groups.create(me, sections, max);

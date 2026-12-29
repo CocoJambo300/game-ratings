@@ -6,6 +6,7 @@ import { FieldError, Section } from '../components/common';
 import { GroupCards } from '../components/GroupCards';
 import { NewGroup } from '../components/NewGroup';
 import { Privacy } from '../components/Privacy';
+import { Terms } from '../components/Terms';
 import { SectionPicker } from '../components/SectionPicker';
 import { Screen } from '../components/Screen';
 import { errorMessage } from '../data/errors';
@@ -80,7 +81,7 @@ export function Settings() {
   async function leave() {
     haptic.warning();
     const ok = await confirmDialog(
-      `Выйти из общего списка? Ваши оценки и комментарии удалятся, записи останутся остальным (${session.others.map((m) => m.name).join(', ')}). Это нельзя отменить.`,
+      `Выйти из общего списка? Ваши оценки и комментарии удалятся, записи останутся остальным (${session.others.map((m) => m.name).join(', ')}).${access !== null && access.stars > 0 ? ' Оплаченные звёздами лимиты останутся группе.' : ''} Это нельзя отменить.`,
     );
     if (!ok) return;
     setBusy(true);
@@ -164,7 +165,7 @@ export function Settings() {
         <p className="hint about-text">
           {access?.plus
             ? 'Лимиты вашего списка уже увеличены. Поддержать автора звёздами Telegram можно и просто так.'
-            : `Когда вы вместе наберёте ${PLUS_STARS} звёзд, лимиты вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек, навсегда. Можно частями.`}
+            : `Когда вы вместе наберёте ${PLUS_STARS} звёзд, лимиты вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек. Можно частями.`}
           {access !== null && access.stars > 0 && <> Уже отправлено: {access.stars} ⭐</>}
         </p>
         <div className="support-options">
@@ -175,6 +176,7 @@ export function Settings() {
           ))}
         </div>
         <FieldError message={error ?? undefined} />
+        <Terms />
       </Section>
       <Section title="Данные">
         <Privacy />
