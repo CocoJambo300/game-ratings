@@ -9,7 +9,7 @@ import { errorMessage } from '../data/errors';
 import { formatDate, formatHours, hoursToField, parseHours } from '../domain/format';
 import { averageScore, ratingOf } from '../domain/ratings';
 import { KIND_LABELS, sectionOf, statusLabel } from '../domain/sections';
-import { REACTIONS, type Game, type Reaction } from '../domain/types';
+import { REACTIONS, type Game, type Member, type Rating, type Reaction, type Session } from '../domain/types';
 import { LIMITS, normalizeRatingInput, validateGameInput } from '../domain/validate';
 import { alertDialog, confirmDialog, haptic } from '../telegram/webapp';
 
@@ -41,15 +41,79 @@ export function GameDetails({ id }: { id: number }) {
   return <GameDetailsView game={game} />;
 }
 
+/** "❤️ @oleg, 🔥 @ira" */
+function reactionsText(rating: Rating | null, from: readonly Member[]): string {
+  return from
+    .flatMap((m) => {
+      const emoji = rating?.reactions.find((r) => r.userId === m.id)?.emoji;
+      return emoji ? [`${emoji} ${m.name}`] : [];
+    })
+    .join(', ');
+}
+
+/** Somebody else's rating: read-only, but one can react to it. */
+function OtherRating({ game, member, session }: { game: Game; member: Member; session: Session }) {
+  const { setReaction } = useStore();
+  const [reacting, setReacting] = useState(false);
+  const rating = ratingOf(game, member.id);
+  const canReact = rating !== null && (rating.score !== null || rating.comment !== null);
+  const myReaction = rating?.reactions.find((r) => r.userId === session.me.id)?.emoji;
+  const fromOthers = reactionsText(rating, session.others);
+
+  async function react(reaction: Reaction) {
+    setReacting(true);
+    haptic.select();
+    try {
+      // Tapping the selected emoji again removes it.
+      await setReaction(game.id, member.id, myReaction === reaction ? null : reaction);
+    } catch (e) {
+      haptic.error();
+      await alertDialog(errorMessage(e));
+    } finally {
+      setReacting(false);
+    }
+  }
+
+  return (
+    <div className="rating-block">
+      <div className="rating-head">
+        <span className="rating-name">{member.name}</span>
+        <ScoreBadge score={rating?.score ?? null} />
+      </div>
+      {rating?.comment ? (
+        <p className="rating-comment">{rating.comment}</p>
+      ) : (
+        <p className="hint">{rating?.score != null ? 'Без комментария' : 'Ещё не оценил(а)'}</p>
+      )}
+      {canReact && (
+        <div className="reactions" role="group" aria-label={`Моя реакция: ${member.name}`}>
+          {REACTIONS.map((r) => (
+            <button
+              key={r}
+              type="button"
+              className={`reaction-option${myReaction === r ? ' selected' : ''}`}
+              aria-pressed={myReaction === r}
+              disabled={reacting}
+              onClick={() => void react(r)}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      )}
+      {fromOthers && <p className="reaction-received hint">Реакции: {fromOthers}</p>}
+    </div>
+  );
+}
+
 function GameDetailsView({ game }: { game: Game }) {
-  const { setMyRating, setReaction, updateGame, deleteGame } = useStore();
+  const { setMyRating, updateGame, deleteGame } = useStore();
   const session = useSession();
   const { back, push } = useRouter();
 
   const mine = ratingOf(game, session.me.id);
-  const theirs = ratingOf(game, session.partner.id);
 
-  // Editor for my own rating; partner's rating is read-only.
+  // Editor for my own rating; the ratings of others are read-only.
   const [score, setScore] = useState<number | null>(mine?.score ?? null);
   const [comment, setComment] = useState(mine?.comment ?? '');
   const [saving, setSaving] = useState(false);
@@ -62,7 +126,7 @@ function GameDetailsView({ game }: { game: Game }) {
     setComment(mine?.comment ?? '');
   }, [mine?.score, mine?.comment]);
 
-  // Hours are shared by both of us and make sense only for a game we have started.
+  // Hours are shared by the whole group and make sense only for a game we have started.
   const hasHours = game.kind === 'game' && game.status !== 'planned';
   const [hours, setHours] = useState(() => hoursToField(game.hours));
   const [hoursError, setHoursError] = useState<string | undefined>();
@@ -97,23 +161,6 @@ function GameDetailsView({ game }: { game: Game }) {
     }
   }
 
-  const [reacting, setReacting] = useState(false);
-  const canReact = theirs !== null && (theirs.score !== null || theirs.comment !== null);
-
-  async function react(reaction: Reaction) {
-    setReacting(true);
-    haptic.select();
-    try {
-      // Tapping the selected emoji again removes it.
-      await setReaction(game.id, theirs?.reaction === reaction ? null : reaction);
-    } catch (e) {
-      haptic.error();
-      await alertDialog(errorMessage(e));
-    } finally {
-      setReacting(false);
-    }
-  }
-
   async function remove() {
     haptic.warning();
     const ok = await confirmDialog(`Удалить «${game.title}» вместе с оценками? Это нельзя отменить.`);
@@ -130,7 +177,11 @@ function GameDetailsView({ game }: { game: Game }) {
     }
   }
 
-  const author = game.createdBy === session.me.id ? 'вы' : session.partner.name;
+  const author =
+    game.createdBy === session.me.id
+      ? 'вы'
+      : (session.others.find((m) => m.id === game.createdBy)?.name ?? 'бывший участник');
+  const received = reactionsText(mine, session.others);
 
   return (
     <Screen
@@ -204,40 +255,12 @@ function GameDetailsView({ game }: { game: Game }) {
             disabled={saving}
             onChange={(e) => setComment(e.target.value)}
           />
-          {mine?.reaction && (
-            <p className="reaction-received hint">
-              Реакция ({session.partner.name}): <span aria-hidden="true">{mine.reaction}</span>
-            </p>
-          )}
+          {received && <p className="reaction-received hint">Реакции: {received}</p>}
         </div>
 
-        <div className="rating-block">
-          <div className="rating-head">
-            <span className="rating-name">{session.partner.name}</span>
-            <ScoreBadge score={theirs?.score ?? null} />
-          </div>
-          {theirs?.comment ? (
-            <p className="rating-comment">{theirs.comment}</p>
-          ) : (
-            <p className="hint">{theirs?.score != null ? 'Без комментария' : 'Ещё не оценил(а)'}</p>
-          )}
-          {canReact && (
-            <div className="reactions" role="group" aria-label="Моя реакция">
-              {REACTIONS.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  className={`reaction-option${theirs?.reaction === r ? ' selected' : ''}`}
-                  aria-pressed={theirs?.reaction === r}
-                  disabled={reacting}
-                  onClick={() => void react(r)}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {session.others.map((m) => (
+          <OtherRating key={m.id} game={game} member={m} session={session} />
+        ))}
       </Section>
 
       <Section>

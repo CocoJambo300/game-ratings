@@ -1,6 +1,17 @@
 // What the bot answers. Pure of HTTP, so it is unit-tested with fakes.
 
-import { displayName, PLUS_LIMITS, PLUS_STARS, sectionsText, type Groups } from '../_shared/groups.ts';
+import {
+  displayName,
+  INVITE_NOTE,
+  inviteLink,
+  MAX_MEMBERS,
+  PLUS_LIMITS,
+  PLUS_STARS,
+  sectionsText,
+  shareUrl,
+  type Group,
+  type Groups,
+} from '../_shared/groups.ts';
 import { openAppMarkup, type Telegram } from '../_shared/telegram.ts';
 import type { Member } from '../api/members.ts';
 
@@ -31,7 +42,14 @@ export interface Update {
 }
 
 const CODE_RE = /^[0-9a-f]{32}$/;
-const INVALID_INVITE = 'Приглашение уже использовано или недействительно. Попросите партнёра прислать новую ссылку.';
+const INVALID_INVITE = 'Приглашение не действует: в группе уже нет мест или ссылка устарела. Попросите прислать новую.';
+
+/** "Open the app", plus "add a member" for those whose group has room. */
+function menuMarkup(webAppUrl: string, group: Group | null) {
+  const { inline_keyboard } = openAppMarkup(webAppUrl);
+  if (group?.status !== 'approved' || !group.inviteCode) return { inline_keyboard };
+  return { inline_keyboard: [...inline_keyboard, [{ text: '➕ Добавить участника', callback_data: 'invite' }]] };
+}
 
 export async function handleUpdate(update: Update, deps: BotDeps): Promise<void> {
   if (update.pre_checkout_query) {
@@ -92,16 +110,17 @@ async function handleMessage(message: Message, deps: BotDeps): Promise<void> {
       return;
     }
     if (group.members.some((m) => m.id === chatId)) {
-      await send('Это ваше приглашение: перешлите ссылку партнёру.');
+      await send('Вы уже в этом списке. Перешлите ссылку тому, кого хотите позвать.');
       return;
     }
-    await send(`${group.members[0]?.name ?? 'Партнёр'} зовёт вас вести общий список с оценками: ${sectionsText(group.sections).toLowerCase()}.`, {
+    const people = group.members.map((m) => m.name).join(', ');
+    await send(`Вас зовут вести общий список с оценками: ${sectionsText(group.sections).toLowerCase()}.\nУже в списке: ${people}.`, {
       inline_keyboard: [[{ text: 'Присоединиться', callback_data: `join:${args}` }]],
     });
     return;
   }
 
-  await send('🎮🎬 Наш общий список игр и кино — оценки и статистика', openAppMarkup(webAppUrl));
+  await send('🎮🎬 Наш общий список игр и кино — оценки и статистика', menuMarkup(webAppUrl, await groups.find(chatId)));
 }
 
 async function handleCallback(query: NonNullable<Update['callback_query']>, deps: BotDeps): Promise<void> {
@@ -120,16 +139,35 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
       });
   };
 
+  if (kind === 'invite') {
+    const group = await groups.find(query.from.id);
+    if (group?.status !== 'approved') {
+      await answer('Сначала создайте список в приложении.');
+    } else if (!group.inviteCode) {
+      await answer(`В группе уже ${MAX_MEMBERS} человек, больше добавить нельзя.`);
+    } else {
+      const link = inviteLink(group.inviteCode);
+      await answer();
+      await telegram('sendMessage', {
+        chat_id: query.from.id,
+        text: `Приглашение в вашу группу (сейчас ${group.members.length} из ${MAX_MEMBERS}):\n${link}\n\n⚠️ ${INVITE_NOTE}`,
+        link_preview_options: { is_disabled: true },
+        reply_markup: { inline_keyboard: [[{ text: 'Отправить ссылку', url: shareUrl(link) }]] },
+      });
+    }
+    return;
+  }
+
   if (kind === 'join' && CODE_RE.test(value)) {
     const me = { id: query.from.id, name: displayName(query.from) };
-    const inviter = (await groups.findByInvite(value))?.members[0];
+    const members = (await groups.findByInvite(value))?.members ?? [];
     const result = owners?.some((m) => m.id === me.id) ? 'busy' : await groups.join(value, me);
     await answer();
     if (result === 'ok') {
-      await edit('Готово! Теперь у вас общий список.', openAppMarkup(webAppUrl));
-      if (inviter)
+      await edit('Готово! Теперь у вас общий список.', menuMarkup(webAppUrl, await groups.find(me.id)));
+      for (const member of members)
         await telegram('sendMessage', {
-          chat_id: inviter.id,
+          chat_id: member.id,
           text: `🎉 ${me.name} теперь с вами в общем списке!`,
           reply_markup: openAppMarkup(webAppUrl),
         });

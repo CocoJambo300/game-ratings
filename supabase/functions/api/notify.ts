@@ -1,4 +1,4 @@
-// Bot notifications about the partner's changes. Texts are built here (pure,
+// Bot notifications about changes made by others in the group. Texts are built here (pure,
 // unit-tested); sending is best-effort and must never fail the user's action.
 
 import type { GameRow } from './repo.ts';

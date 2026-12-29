@@ -1,5 +1,5 @@
-// Who belongs to which group. A group is a couple with its own list; anyone can
-// start one and invite a partner.
+// Who belongs to which group. A group is up to MAX_MEMBERS people with
+// their own list; anyone can start one and invite others.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Member } from '../api/members.ts';
@@ -8,7 +8,9 @@ export const BOT_USERNAME = 'ratings_GE_bot';
 
 /** 'rejected' — closed by the owner of the app. */
 export type GroupStatus = 'approved' | 'rejected';
-/** Categories a couple can keep track of. Same keys as SECTIONS in src/domain/sections.ts. */
+/** Same number as in src/domain/access.ts and in the SQL function join_group. */
+export const MAX_MEMBERS = 5;
+/** Categories a group can keep track of. Same keys as SECTIONS in src/domain/sections.ts. */
 export const SECTION_LABELS: Record<string, string> = { games: 'Игры', cinema: 'Кино' };
 export const ALL_SECTIONS = Object.keys(SECTION_LABELS);
 
@@ -30,9 +32,10 @@ export interface Group {
   status: GroupStatus;
   /** The original list of the owner and their partner (ALLOWED_USERS). */
   home: boolean;
+  /** Works for everyone until the group is full (then null); changes when somebody leaves. */
   inviteCode: string | null;
   members: Member[];
-  /** Total support of the couple in Telegram Stars. */
+  /** Total support of the group in Telegram Stars. */
   stars: number;
   sections: string[];
 }
@@ -89,6 +92,15 @@ export interface Groups {
 
 export function inviteLink(code: string): string {
   return `https://t.me/${BOT_USERNAME}?start=${code}`;
+}
+
+/** Same text as in src/domain/access.ts. */
+export const INVITE_NOTE = 'Все, кто перейдёт по этой ссылке, станут участниками вашей группы. Будьте аккуратны.';
+
+/** Telegram's own "choose a chat" screen. Same as shareUrl in src/domain/access.ts. */
+export function shareUrl(link: string): string {
+  const text = 'Давай вести общий список с оценками';
+  return `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
 }
 
 /** @username, or the first name for people without one. The home group has its names in ALLOWED_USERS. */

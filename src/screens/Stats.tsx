@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { useRouter } from '../app/router';
 import { useSections, useSession, useStore } from '../app/store';
+import { AddMember } from '../components/AddMember';
 import { EmptyState, Section } from '../components/common';
 import { Screen } from '../components/Screen';
 import { Segmented } from '../components/Segmented';
@@ -83,11 +84,13 @@ export function Stats({ section: asked }: { section: SectionKey }) {
             {text.hoursLabel !== null && (
               <Tile value={s.totalHours > 0 ? formatHours(s.totalHours) : '—'} label={text.hoursLabel} />
             )}
-            <Tile value={formatAverage(s.myAverage)} label={`моя средняя (${s.myRatedCount})`} />
-            <Tile
-              value={formatAverage(s.partnerAverage)}
-              label={`средняя: ${session.partner.name} (${s.partnerRatedCount})`}
-            />
+            {s.averages.map(({ member, average, count }) => (
+              <Tile
+                key={member.id}
+                value={formatAverage(average)}
+                label={member.id === session.me.id ? `моя средняя (${count})` : `средняя: ${member.name} (${count})`}
+              />
+            ))}
           </div>
 
           <Section title="По годам">
@@ -120,8 +123,12 @@ export function Stats({ section: asked }: { section: SectionKey }) {
                     <button type="button" className="rank-row" onClick={() => push({ name: 'game', id: d.game.id })}>
                       <span className="rank-title">{d.game.title}</span>
                       <span className="versus">
-                        <span className="hint">я</span> <ScoreBadge score={d.mine} size="sm" />
-                        <span className="hint">{session.partner.name}</span> <ScoreBadge score={d.partner} size="sm" />
+                        {d.sides.map(({ member, score }) => (
+                          <Fragment key={member.id}>
+                            <span className="hint">{member.id === session.me.id ? 'я' : member.name}</span>{' '}
+                            <ScoreBadge score={score} size="sm" />
+                          </Fragment>
+                        ))}
                       </span>
                     </button>
                   </li>
@@ -141,6 +148,7 @@ export function Stats({ section: asked }: { section: SectionKey }) {
           </Section>
         </>
       )}
+      <AddMember />
       <button type="button" className="btn btn-secondary btn-block" onClick={() => push({ name: 'about' })}>
         О приложении
       </button>

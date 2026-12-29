@@ -14,8 +14,3 @@ export function averageScore(game: Game): number | null {
   if (scores.length === 0) return null;
   return scores.reduce((a, b) => a + b, 0) / scores.length;
 }
-
-/** Both members have scored the game. */
-export function isFullyRated(game: Game, a: UserId, b: UserId): boolean {
-  return scoreOf(game, a) !== null && scoreOf(game, b) !== null;
-}

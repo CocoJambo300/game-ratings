@@ -1,9 +1,10 @@
-import { FREE_LIMITS, type Access } from '../domain/access';
+import { FREE_LIMITS, MAX_MEMBERS, type Access } from '../domain/access';
 import type { GroupStats } from '../domain/admin';
 import type { Section } from '../domain/sections';
 import type {
   Game,
   GameInput,
+  Member,
   Rating,
   RatingInput,
   Reaction,
@@ -41,6 +42,8 @@ const COVER_KEY = (id: string) => `game-ratings:mock:cover:${id}`;
 export interface MockOptions {
   /** Which fake member is "me": 1 or 2. */
   meId?: UserId;
+  /** How many people are in the group: 2 to 5. */
+  members?: number;
   /** Simulate a user who is not on the allow-list. */
   denied?: boolean;
   /** Which step of getting access to show. */
@@ -70,10 +73,11 @@ function seedDb(): MockDb {
       updatedAt: now,
     });
     MOCK_MEMBERS.forEach((m, i) => {
-      const score = s.scores[i];
+      // Only the first two have hand-written scores.
+      const score = i < 2 ? s.scores[i] : s.status === 'planned' ? null : 4 + ((id * 3 + i * 5) % 7);
       const comment = s.comments?.[i] ?? null;
       if (score !== null || comment !== null) {
-        db.ratings.push({ gameId: id, userId: m.id, score, comment, reaction: null, updatedAt: now });
+        db.ratings.push({ gameId: id, userId: m.id, score, comment, reactions: [], updatedAt: now });
       }
     });
   }
@@ -93,12 +97,14 @@ export class MockProvider implements DataProvider {
   private readonly meId: UserId;
   private readonly denied: boolean;
   private readonly latency: number;
+  private readonly members: Member[];
   private access: Access['status'];
   private sections: Section[] = ['games', 'cinema'];
 
   constructor(options: MockOptions = {}) {
     this.meId = options.meId === 2 ? 2 : 1;
     this.denied = options.denied ?? false;
+    this.members = MOCK_MEMBERS.slice(0, Math.min(MAX_MEMBERS, Math.max(2, options.members ?? 2)));
     this.latency = options.latency ?? 250;
     this.access = options.access ?? 'ready';
   }
@@ -133,8 +139,9 @@ export class MockProvider implements DataProvider {
 
   private assemble(db: MockDb, row: GameRow): Game {
     const ratings = db.ratings
-      .filter((r) => r.gameId === row.id)
-      .map(({ gameId: _gameId, ...r }) => ({ ...r, reaction: r.reaction ?? null }));
+      .filter((r) => r.gameId === row.id && this.members.some((m) => m.id === r.userId))
+      // Data saved before groups of five has no `reactions`.
+      .map(({ gameId: _gameId, ...r }) => ({ ...r, reactions: r.reactions ?? [] }));
     // Data saved before «Кино» has no kind.
     return { ...row, kind: row.kind ?? 'game', ratings };
   }
@@ -160,23 +167,23 @@ export class MockProvider implements DataProvider {
     const existing = db.ratings.find((r) => r.gameId === gameId && r.userId === this.meId);
     if (existing) {
       Object.assign(existing, rating, { updatedAt: now });
-      if (rating.score === null && rating.comment === null) existing.reaction = null;
-    } else db.ratings.push({ gameId, userId: this.meId, ...rating, reaction: null, updatedAt: now });
+      if (rating.score === null && rating.comment === null) existing.reactions = [];
+    } else db.ratings.push({ gameId, userId: this.meId, ...rating, reactions: [], updatedAt: now });
   }
 
   private async session(): Promise<Session> {
     await this.tick();
-    const me = MOCK_MEMBERS.find((m) => m.id === this.meId)!;
-    const partner = MOCK_MEMBERS.find((m) => m.id !== this.meId)!;
-    return { me: { ...me }, partner: { ...partner } };
+    const me = this.members.find((m) => m.id === this.meId)!;
+    return { me, others: this.members.filter((m) => m !== me) };
   }
 
   async getAccess(): Promise<Access> {
+    const invite = `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}`;
     if (this.access === 'ready')
-      return { status: 'ready', session: await this.session(), canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
+      return { status: 'ready', session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
     await this.tick();
     if (this.access === 'invite')
-      return { status: 'invite', link: `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}` };
+      return { status: 'invite', link: invite };
     return { status: this.access };
   }
 
@@ -202,8 +209,8 @@ export class MockProvider implements DataProvider {
     const rest = { createdAt, home: false, stars: 0, lastActivity: createdAt };
     return [
       { ...rest, id: 3, members: ['@marina'], games: 0, cinema: 0, covers: 0, lastActivity: null },
-      { ...rest, id: 2, members: ['@oleg', '@ira'], games: 34, cinema: 12, covers: 20, stars: 250 },
-      { ...rest, id: 1, home: true, members: MOCK_MEMBERS.map((m) => m.name), games: 10, cinema: 4, covers: 0 },
+      { ...rest, id: 2, members: ['@oleg', '@ira', '@pavel'], games: 34, cinema: 12, covers: 20, stars: 250 },
+      { ...rest, id: 1, home: true, members: this.members.map((m) => m.name), games: 10, cinema: 4, covers: 0 },
     ];
   }
 
@@ -265,14 +272,15 @@ export class MockProvider implements DataProvider {
     return this.assemble(db, row);
   }
 
-  async setReaction(gameId: number, reaction: Reaction | null): Promise<Game> {
+  async setReaction(gameId: number, userId: UserId, reaction: Reaction | null): Promise<Game> {
     await this.tick();
     const db = this.load();
     const row = this.findGame(db, gameId);
-    const target = db.ratings.find((r) => r.gameId === gameId && r.userId !== this.meId);
+    const target = db.ratings.find((r) => r.gameId === gameId && r.userId === userId && userId !== this.meId);
     if (!target || (target.score === null && target.comment === null))
       throw new DataError('Пока не на что реагировать: оценки ещё нет', 'VALIDATION');
-    target.reaction = reaction;
+    target.reactions = (target.reactions ?? []).filter((r) => r.userId !== this.meId);
+    if (reaction) target.reactions.push({ userId: this.meId, emoji: reaction });
     this.save(db);
     return this.assemble(db, row);
   }

@@ -7,7 +7,7 @@ import { errorMessage } from '../data/errors';
 import { summarize, type GroupStats } from '../domain/admin';
 import { formatDate } from '../domain/format';
 
-/** For the owner of the app only (the server checks it): how many couples there are and how much they use. */
+/** For the owner of the app only (the server checks it): how many groups there are and how much they use. */
 export function Admin() {
   const { back } = useRouter();
   const { getAdminStats } = useStore();
@@ -37,8 +37,8 @@ export function Admin() {
 
   const total = summarize(groups);
   const tiles: [number, string][] = [
-    [total.couples, 'пар'],
-    [total.waiting, 'ждут партнёра'],
+    [total.groups, 'групп'],
+    [total.waiting, 'ждут участников'],
     [total.records, 'карточек'],
     [total.covers, 'загруженных обложек'],
   ];
@@ -57,7 +57,7 @@ export function Admin() {
           {groups.map((g) => (
             <li key={g.id} className="admin-group">
               <div className="admin-group-head">
-                <span>{g.members.join(' и ') || 'Без участников'}</span>
+                <span>{g.members.join(', ') || 'Без участников'}</span>
                 <span>{g.games + g.cinema}</span>
               </div>
               <div className="hint">
@@ -66,7 +66,7 @@ export function Admin() {
                   `кино: ${g.cinema}`,
                   `обложки: ${g.covers}`,
                   g.stars > 0 ? `⭐ ${g.stars}` : '',
-                  g.members.length < 2 ? 'ждёт партнёра' : '',
+                  g.members.length < 2 ? 'ждёт участников' : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')}

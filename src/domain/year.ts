@@ -1,5 +1,5 @@
 import { yearOf } from './format';
-import { computeStats, type Disagreement, type RankedGame } from './stats';
+import { computeStats, type Disagreement, type MemberAverage, type RankedGame } from './stats';
 import { scoreOf } from './ratings';
 import type { Game, Session } from './types';
 
@@ -8,15 +8,14 @@ export interface YearSummary {
   completed: number;
   dropped: number;
   hours: number;
-  /** Best average; items scored by both win a tie. */
+  /** Best average; items scored by more people win a tie. */
   top: RankedGame[];
   biggestDisagreement: Disagreement | null;
-  /** Both gave exactly the same score. */
+  /** Everyone gave exactly the same score. */
   sameScore: number;
-  /** Scored by both: the base for `sameScore`. */
-  bothScored: number;
-  myAverage: number | null;
-  partnerAverage: number | null;
+  /** Scored by everyone: the base for `sameScore`. */
+  allScored: number;
+  averages: MemberAverage[];
   /** Month (0–11) with the most completed items; the earliest one on a tie. */
   busiestMonth: { month: number; count: number } | null;
 }
@@ -39,15 +38,14 @@ export function computeYear(items: readonly Game[], year: number, session: Sessi
   const stats = computeStats(list, session, 3);
 
   const months = new Array<number>(12).fill(0);
-  let bothScored = 0;
+  let allScored = 0;
   let sameScore = 0;
   for (const g of list) {
     if (g.status === 'completed') months[Number(g.finishedAt!.slice(5, 7)) - 1] += 1;
-    const mine = scoreOf(g, session.me.id);
-    const theirs = scoreOf(g, session.partner.id);
-    if (mine !== null && theirs !== null) {
-      bothScored += 1;
-      if (mine === theirs) sameScore += 1;
+    const scores = [session.me, ...session.others].map((m) => scoreOf(g, m.id));
+    if (!scores.includes(null)) {
+      allScored += 1;
+      if (new Set(scores).size === 1) sameScore += 1;
     }
   }
   const max = Math.max(...months);
@@ -59,9 +57,8 @@ export function computeYear(items: readonly Game[], year: number, session: Sessi
     top: stats.top,
     biggestDisagreement: stats.disagreements[0] ?? null,
     sameScore,
-    bothScored,
-    myAverage: stats.myAverage,
-    partnerAverage: stats.partnerAverage,
+    allScored,
+    averages: stats.averages,
     busiestMonth: max > 0 ? { month: months.indexOf(max), count: max } : null,
   };
 }

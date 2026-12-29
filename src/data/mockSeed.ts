@@ -1,10 +1,13 @@
-import type { GameStatus, ItemKind } from '../domain/types';
+import type { GameStatus, ItemKind, Member } from '../domain/types';
 
 /** Fake members for local development. Real ids/names live in the server config. */
-export const MOCK_MEMBERS = [
+export const MOCK_MEMBERS: Member[] = [
   { id: 1, name: 'Игрок 1' },
   { id: 2, name: 'Игрок 2' },
-] as const;
+  { id: 3, name: '@very_long_username' },
+  { id: 4, name: '@ira' },
+  { id: 5, name: '@pavel' },
+];
 
 interface SeedGame {
   /** 'game' when omitted. */

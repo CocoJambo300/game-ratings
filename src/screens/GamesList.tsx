@@ -8,11 +8,10 @@ import { ScoreBadge } from '../components/Score';
 import { plural, yearOf } from '../domain/format';
 import {
   EMPTY_FILTERS,
-  SORT_LABELS,
-  UNRATED_FILTERS,
   filterGames,
   sortGames,
-  unratedLabel,
+  sortOptions,
+  unratedOptions,
   usedPlatforms,
   type ListFilters,
   type SortKey,
@@ -48,10 +47,12 @@ function GameCard({ game, session, onOpen }: { game: Game; session: Session; onO
               <span className="score-label">Я</span>
               <ScoreBadge score={scoreOf(game, session.me.id)} size="sm" />
             </span>
-            <span className="score-cell">
-              <span className="score-label">{session.partner.name}</span>
-              <ScoreBadge score={scoreOf(game, session.partner.id)} size="sm" />
-            </span>
+            {session.others.map((m) => (
+              <span key={m.id} className="score-cell">
+                <span className="score-label">{m.name}</span>
+                <ScoreBadge score={scoreOf(game, m.id)} size="sm" />
+              </span>
+            ))}
             <span className="score-cell score-cell-avg">
               <span className="score-label">Средняя</span>
               <ScoreBadge score={averageScore(game)} average size="sm" />
@@ -64,7 +65,7 @@ function GameCard({ game, session, onOpen }: { game: Game; session: Session; onO
 }
 
 export function GamesList({ section }: { section: Section }) {
-  const { games: allGames, sort, setSort, filters: allFilters, setFilters: setSectionFilters } = useStore();
+  const { games: allGames, sort: savedSort, setSort, filters: allFilters, setFilters: setSectionFilters } = useStore();
   const text = SECTION_TEXT[section];
   const games = useMemo(() => itemsOf(allGames, section), [allGames, section]);
   const filters = allFilters[section];
@@ -72,6 +73,8 @@ export function GamesList({ section }: { section: Section }) {
   const plannedCount = games.filter((g) => g.status === 'planned').length;
   const session = useSession();
   const { push } = useRouter();
+  const sorts = sortOptions(session, text.sortFinished);
+  const sort = sorts.some((o) => o.key === savedSort) ? savedSort : 'finished';
 
   const platforms = useMemo(
     () => (section === 'cinema' ? text.defaultPlatforms : usedPlatforms(games)),
@@ -126,9 +129,9 @@ export function GamesList({ section }: { section: Section }) {
               value={sort}
               onChange={(e) => setSort(e.target.value as SortKey)}
             >
-              {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-                <option key={k} value={k}>
-                  {k === 'partner' ? `По оценке: ${session.partner.name}` : k === 'finished' ? text.sortFinished : SORT_LABELS[k]}
+              {sorts.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
                 </option>
               ))}
             </select>
@@ -188,9 +191,9 @@ export function GamesList({ section }: { section: Section }) {
               }
             >
               <option value="">Любые оценки</option>
-              {UNRATED_FILTERS.map((f) => (
-                <option key={f} value={f}>
-                  {unratedLabel(f, session)}
+              {unratedOptions(session).map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
                 </option>
               ))}
             </select>

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
+import { AddMember } from '../components/AddMember';
 import { FieldError, Section } from '../components/common';
 import { Privacy } from '../components/Privacy';
 import { SectionPicker } from '../components/SectionPicker';
 import { Screen } from '../components/Screen';
 import { errorMessage } from '../data/errors';
-import { PLUS_LIMITS, PLUS_STARS, SUPPORT_STARS, uploadedCovers } from '../domain/access';
+import { MAX_MEMBERS, PLUS_LIMITS, PLUS_STARS, SUPPORT_STARS, uploadedCovers } from '../domain/access';
 import type { Section as SectionKey } from '../domain/sections';
 import { alertDialog, confirmDialog, haptic, payInvoice } from '../telegram/webapp';
 
@@ -53,7 +54,7 @@ export function About() {
   async function leave() {
     haptic.warning();
     const ok = await confirmDialog(
-      `Выйти из общего списка? Ваши оценки и комментарии удалятся, записи останутся у партнёра (${session.partner.name}). Это нельзя отменить.`,
+      `Выйти из общего списка? Ваши оценки и комментарии удалятся, записи останутся остальным (${session.others.map((m) => m.name).join(', ')}). Это нельзя отменить.`,
     );
     if (!ok) return;
     setBusy(true);
@@ -69,10 +70,23 @@ export function About() {
   return (
     <Screen title="О приложении" onBack={back}>
       {access && (
+        <Section title={`Участники: ${session.others.length + 1} из ${MAX_MEMBERS}`}>
+          <ul className="rank-list">
+            {[session.me, ...session.others].map((m) => (
+              <li key={m.id} className="member">
+                {m.name}
+                {m.id === session.me.id && <span className="hint"> (вы)</span>}
+              </li>
+            ))}
+          </ul>
+          <AddMember />
+        </Section>
+      )}
+      {access && (
         <Section title="Что ведём">
           <SectionPicker value={access.sections} onChange={(s) => void changeSections(s)} disabled={busy} />
           <p className="hint footnote">
-            Меняется для вас обоих. Записи выключенного раздела не удаляются, а только скрываются.
+            Меняется для всех участников. Записи выключенного раздела не удаляются, а только скрываются.
           </p>
         </Section>
       )}
@@ -100,7 +114,7 @@ export function About() {
         <p className="hint about-text">
           {access?.plus
             ? 'Лимиты вашего списка уже увеличены. Поддержать автора звёздами Telegram можно и просто так.'
-            : `Когда вы вдвоём наберёте ${PLUS_STARS} звёзд, лимиты вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек, навсегда. Можно частями.`}
+            : `Когда вы вместе наберёте ${PLUS_STARS} звёзд, лимиты вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек, навсегда. Можно частями.`}
           {access !== null && access.stars > 0 && <> Уже отправлено: {access.stars} ⭐</>}
         </p>
         <div className="support-options">

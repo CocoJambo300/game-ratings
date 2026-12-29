@@ -13,7 +13,7 @@ import { AccessDeniedError, errorMessage } from '../data/errors';
 import type { GroupStats } from '../domain/admin';
 import { EMPTY_FILTERS, type ListFilters, type SortKey } from '../domain/list';
 import type { Section } from '../domain/sections';
-import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
+import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover, UserId } from '../domain/types';
 
 type LoadState =
   | { status: 'loading' }
@@ -28,7 +28,7 @@ interface StoreValue {
   session: Session | null;
   /** Limits, support and so on; null until the app has loaded. */
   access: ReadyAccess | null;
-  /** Asks the server for the limits again (after a payment). */
+  /** Asks the server again for the limits, the members and the invitation. */
   refreshAccess(): Promise<ReadyAccess | null>;
   requestAccess(sections: Section[]): Promise<void>;
   setSections(sections: Section[]): Promise<void>;
@@ -41,7 +41,7 @@ interface StoreValue {
   updateGame(id: number, input: GameInput): Promise<Game>;
   deleteGame(id: number): Promise<void>;
   setMyRating(gameId: number, rating: RatingInput): Promise<Game>;
-  setReaction(gameId: number, reaction: Reaction | null): Promise<Game>;
+  setReaction(gameId: number, userId: UserId, reaction: Reaction | null): Promise<Game>;
   uploadCover(image: Blob): Promise<UploadedCover>;
   getCoverImage(fileId: string): Promise<Blob>;
   /** List screen preferences survive navigation between screens. */
@@ -55,16 +55,15 @@ const StoreContext = createContext<StoreValue | null>(null);
 
 const SORT_KEY = 'game-ratings:sort';
 
+/** The list screen ignores a value that is not among its options (e.g. the member has left). */
 function readSort(): SortKey {
-  const saved = localStorage.getItem(SORT_KEY);
-  const keys: SortKey[] = ['finished', 'average', 'mine', 'partner', 'title'];
-  return keys.includes(saved as SortKey) ? (saved as SortKey) : 'finished';
+  return (localStorage.getItem(SORT_KEY) as SortKey | null) ?? 'finished';
 }
 
 export function StoreProvider({ provider, children }: { provider: DataProvider; children: ReactNode }) {
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
-  const [session, setSession] = useState<Session | null>(null);
   const [access, setAccess] = useState<ReadyAccess | null>(null);
+  const session = access?.session ?? null;
   const [games, setGames] = useState<Game[]>([]);
   const [sort, setSortState] = useState<SortKey>(readSort);
   const [filters, setAllFilters] = useState<Record<Section, ListFilters>>({
@@ -88,7 +87,6 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
         }
         const loaded = await list;
         if (cancelled) return;
-        setSession(access.session);
         setAccess(access);
         setGames(loaded);
         setLoad({ status: 'ready' });
@@ -128,6 +126,13 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
 
   const getAdminStats = useCallback(() => provider.getAdminStats(), [provider]);
 
+  const refreshAccess = useCallback(async () => {
+    const fresh = await provider.getAccess();
+    if (fresh.status !== 'ready') return null;
+    setAccess(fresh);
+    return fresh;
+  }, [provider]);
+
   /** After creating a list or leaving one: either a new waiting step or a fresh load. */
   const applyAccess = useCallback((access: Access) => {
     if (access.status === 'ready') setAttempt((n) => n + 1);
@@ -139,12 +144,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       load,
       session,
       access,
-      refreshAccess: async () => {
-        const fresh = await provider.getAccess();
-        if (fresh.status !== 'ready') return null;
-        setAccess(fresh);
-        return fresh;
-      },
+      refreshAccess,
       requestAccess: (sections) => provider.requestAccess(sections).then(applyAccess),
       setSections: async (sections) => {
         const fresh = await provider.setSections(sections);
@@ -160,7 +160,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       deleteGame: (id) =>
         provider.deleteGame(id).then(() => setGames((list) => list.filter((g) => g.id !== id))),
       setMyRating: (gameId, rating) => provider.setMyRating(gameId, rating).then(upsert),
-      setReaction: (gameId, reaction) => provider.setReaction(gameId, reaction).then(upsert),
+      setReaction: (gameId, userId, reaction) => provider.setReaction(gameId, userId, reaction).then(upsert),
       uploadCover: (image) => provider.uploadCover(image),
       getCoverImage: (fileId) => provider.getCoverImage(fileId),
       sort,
@@ -168,7 +168,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       filters,
       setFilters,
     }),
-    [load, session, access, games, provider, applyAccess, getAdminStats, upsert, sort, setSort, filters, setFilters],
+    [load, session, access, games, provider, applyAccess, refreshAccess, getAdminStats, upsert, sort, setSort, filters, setFilters],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
@@ -187,7 +187,7 @@ export function useSession(): Session {
   return session;
 }
 
-/** Categories the couple keeps track of, in the usual order. */
+/** Categories the group keeps track of, in the usual order. */
 export function useSections(): Section[] {
   const { access } = useStore();
   if (!access) throw new Error('Access is not loaded');

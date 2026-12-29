@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
 import { EmptyState, Section } from '../components/common';
@@ -79,18 +79,28 @@ function SectionReview({ section, items, year }: { section: SectionKey; items: G
           <span className="hint">⚡ Главный спор года</span>
           <span className="year-best-title">{clash.game.title}</span>
           <span className="versus">
-            <span className="hint">я</span> <ScoreBadge score={clash.mine} size="sm" />
-            <span className="hint">{session.partner.name}</span> <ScoreBadge score={clash.partner} size="sm" />
+            {clash.sides.map(({ member, score }) => (
+              <Fragment key={member.id}>
+                <span className="hint">{member.id === session.me.id ? 'я' : member.name}</span>{' '}
+                <ScoreBadge score={score} size="sm" />
+              </Fragment>
+            ))}
           </span>
         </button>
       )}
 
       <div className="facts">
-        {s.myAverage !== null && <Fact label="Моя средняя" value={formatAverage(s.myAverage)} />}
-        {s.partnerAverage !== null && (
-          <Fact label={`Средняя: ${session.partner.name}`} value={formatAverage(s.partnerAverage)} />
+        {s.averages.map(
+          ({ member, average }) =>
+            average !== null && (
+              <Fact
+                key={member.id}
+                label={member.id === session.me.id ? 'Моя средняя' : `Средняя: ${member.name}`}
+                value={formatAverage(average)}
+              />
+            ),
         )}
-        {s.bothScored > 0 && <Fact label="Оценки совпали" value={`${s.sameScore} из ${s.bothScored}`} />}
+        {s.allScored > 0 && <Fact label="Оценки совпали" value={`${s.sameScore} из ${s.allScored}`} />}
         {s.hours > 0 && <Fact label="Всего часов" value={formatHours(s.hours)} />}
         {s.busiestMonth && (
           <Fact label="Самый активный месяц" value={`${MONTHS[s.busiestMonth.month]} (${s.busiestMonth.count})`} />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatAverage, plural } from './format';
-import { EMPTY_FILTERS, filterGames, knownPlatforms, sortGames } from './list';
+import { EMPTY_FILTERS, filterGames, knownPlatforms, sortGames, sortOptions, unratedOptions, type UnratedFilter } from './list';
 import { pickRandom } from './pick';
 import { averageScore } from './ratings';
 import { itemsOf, statusLabel } from './sections';
@@ -9,19 +9,15 @@ import type { Game, Session } from './types';
 import { computeYear, summaryYears } from './year';
 import { normalizeGameInput, validateGameInput, validateRatingInput } from './validate';
 
-const session: Session = { me: { id: 1, name: 'A' }, partner: { id: 2, name: 'B' } };
+const session: Session = { me: { id: 1, name: 'A' }, others: [{ id: 2, name: 'B' }] };
+const trio: Session = { me: { id: 1, name: 'A' }, others: [{ id: 2, name: 'B' }, { id: 3, name: 'C' }] };
 
 let nextId = 1;
-function game(p: Partial<Game> & { scores?: [number | null, number | null] }): Game {
+function game(p: Partial<Game> & { scores?: (number | null)[] }): Game {
   const { scores = [null, null], ...rest } = p;
-  const ratings = (
-    [
-      [1, scores[0]],
-      [2, scores[1]],
-    ] as const
-  )
-    .filter(([, s]) => s !== null)
-    .map(([userId, score]) => ({ userId, score, comment: null, reaction: null, updatedAt: '' }));
+  const ratings = scores
+    .map((score, i) => ({ userId: i + 1, score, comment: null, reactions: [], updatedAt: '' }))
+    .filter((r) => r.score !== null);
   return {
     id: nextId++,
     kind: 'game',
@@ -80,7 +76,7 @@ describe('list', () => {
   });
 
   it('sorts by partner score and by average', () => {
-    expect(sortGames(games, 'partner', session)[0].title).toBe('Ёлка');
+    expect(sortGames(games, 'member:2', session)[0].title).toBe('Ёлка');
     expect(sortGames(games, 'average', session)[0].title).toBe('Ёлка');
   });
 
@@ -106,12 +102,21 @@ describe('list', () => {
       game({ title: 'nobody', scores: [null, null] }),
       game({ title: 'not played yet', status: 'planned' }),
     ];
-    const titles = (unrated: 'any' | 'mine' | 'partner' | 'both') =>
+    const titles = (unrated: UnratedFilter) =>
       filterGames(list, { ...EMPTY_FILTERS, unrated }, session).map((g) => g.title);
     expect(titles('any')).toEqual(['only me', 'only partner', 'nobody']);
     expect(titles('mine')).toEqual(['only partner', 'nobody']);
-    expect(titles('partner')).toEqual(['only me', 'nobody']);
-    expect(titles('both')).toEqual(['nobody']);
+    expect(titles('member:2')).toEqual(['only me', 'nobody']);
+    expect(titles('all')).toEqual(['nobody']);
+  });
+
+  it('offers every other member in sorting and filters', () => {
+    expect(sortOptions(trio, 'По дате').map((o) => o.key)).toEqual(['finished', 'average', 'mine', 'member:2', 'member:3', 'title']);
+    expect(unratedOptions(trio).map((o) => o.key)).toEqual(['any', 'mine', 'member:2', 'member:3', 'all']);
+    const list = [game({ title: 'x', scores: [8, 9, null] }), game({ title: 'y', scores: [1, 2, 3] })];
+    const titles = (unrated: UnratedFilter) => filterGames(list, { ...EMPTY_FILTERS, unrated }, trio).map((g) => g.title);
+    expect([titles('any'), titles('member:3'), titles('member:2'), titles('all')]).toEqual([['x'], ['x'], [], []]);
+    expect(sortGames(list, 'member:3', trio)[0].title).toBe('y');
   });
 
   it('merges default and used platforms', () => {
@@ -139,12 +144,21 @@ describe('stats', () => {
     expect(s.byPlatform.some((p) => p.platform === 'Switch')).toBe(false);
     expect(s.byStatus.dropped).toBe(1);
     expect(s.byStatus.planned).toBe(1);
-    expect(s.myAverage).toBe(9);
-    expect(s.partnerAverage).toBe(7);
+    expect(s.averages.map((a) => [a.member.name, a.average, a.count])).toEqual([['A', 9, 2], ['B', 7, 3]]);
     expect(s.totalHours).toBe(15.5);
     expect(s.top.map((r) => r.game.title)).toEqual(['C', 'B', 'A']);
     expect(s.disagreements).toHaveLength(1);
-    expect(s.disagreements[0]).toMatchObject({ mine: 10, partner: 4, diff: 6 });
+    expect(s.disagreements[0]).toMatchObject({ sides: [{ member: { id: 1 }, score: 10 }, { member: { id: 2 }, score: 4 }], diff: 6 });
+  });
+
+  it('takes the two scores furthest apart in a bigger group', () => {
+    const of = (scores: (number | null)[]) =>
+      computeStats([game({ scores })], trio).disagreements.map((d) => [...d.sides.map((s) => [s.member.name, s.score]), d.diff]);
+    expect(of([5, 2, 9])).toEqual([[['B', 2], ['C', 9], 7]]);
+    expect(of([9, 9, 3])).toEqual([[['A', 9], ['C', 3], 6]]);
+    expect(of([null, 7, 4])).toEqual([[['B', 7], ['C', 4], 3]]);
+    expect(of([6, 6, 6])).toEqual([]);
+    expect(of([6, null, null])).toEqual([]);
   });
 });
 
@@ -247,14 +261,15 @@ describe('year review', () => {
 
   it('sums up one year', () => {
     const y = computeYear(list, 2026, session);
-    expect(y).toMatchObject({ completed: 3, dropped: 1, hours: 12.5, sameScore: 1, bothScored: 3, myAverage: 7 });
+    expect(y).toMatchObject({ completed: 3, dropped: 1, hours: 12.5, sameScore: 1, allScored: 3 });
+    expect(y.averages[0].average).toBe(7);
     expect(y.top.map((t) => t.game.title)).toEqual(['A', 'C', 'B']);
     expect(y.biggestDisagreement?.game.title).toBe('B');
     expect(y.busiestMonth).toEqual({ month: 2, count: 2 });
   });
 
   it('is empty for a year without data', () => {
-    expect(computeYear(list, 2020, session)).toMatchObject({ completed: 0, top: [], busiestMonth: null, myAverage: null });
+    expect(computeYear(list, 2020, session)).toMatchObject({ completed: 0, top: [], busiestMonth: null, averages: [{ average: null }, { average: null }] });
   });
 });
 

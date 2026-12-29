@@ -14,6 +14,7 @@ export type { DataProvider } from './DataProvider';
  *  - in a plain browser                  → MockProvider with demo data. URL params:
  *    ?as=2 — act as the second member, ?denied=1 — "no access" screen,
  *    ?access=none|rejected|invite — steps before the list opens,
+ *    ?members=5 — size of the group (reset the data after changing it),
  *    ?reset=1 — restore the demo data.
  */
 export function createProvider(): DataProvider {
@@ -34,6 +35,7 @@ export function createProvider(): DataProvider {
   if (params.get('reset') === '1') MockProvider.reset();
   return new MockProvider({
     meId: params.get('as') === '2' ? 2 : 1,
+    members: Number(params.get('members')) || undefined,
     denied: params.get('denied') === '1',
     access: (['none', 'rejected', 'invite'] as Access['status'][]).find((s) => s === params.get('access')),
   });

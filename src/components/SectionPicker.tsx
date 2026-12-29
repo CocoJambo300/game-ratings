@@ -1,7 +1,7 @@
 import { SECTION_TEXT, SECTIONS, type Section } from '../domain/sections';
 import { haptic } from '../telegram/webapp';
 
-/** Categories the couple keeps track of; at least one always stays selected. */
+/** Categories the group keeps track of; at least one always stays selected. */
 export function SectionPicker({
   value,
   onChange,

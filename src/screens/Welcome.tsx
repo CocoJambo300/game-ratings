@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useStore } from '../app/store';
+import { InviteButton } from '../components/AddMember';
 import { FieldError } from '../components/common';
 import { Privacy } from '../components/Privacy';
 import { SectionPicker } from '../components/SectionPicker';
 import { errorMessage } from '../data/errors';
-import { shareUrl, type Access } from '../domain/access';
+import { MAX_MEMBERS, type Access } from '../domain/access';
 import { SECTIONS, type Section } from '../domain/sections';
-import { haptic, openTelegram } from '../telegram/webapp';
+import { haptic } from '../telegram/webapp';
 
 type Waiting = Exclude<Access, { status: 'ready' }>;
 
@@ -41,9 +42,10 @@ export function Welcome({ access }: { access: Waiting }) {
       {access.status === 'none' && (
         <>
           <div className="state-icon">🎮🎬</div>
-          <p className="state-title">Общий список игр и кино на двоих</p>
+          <p className="state-title">Общий список игр и кино для своих</p>
           <p className="hint">
-            Добавляйте пройденное и просмотренное, ставьте оценки и сравнивайте. Создайте список и пригласите партнёра.
+            Добавляйте пройденное и просмотренное, ставьте оценки и сравнивайте. Создайте список и пригласите
+            своих: всего до {MAX_MEMBERS} человек.
           </p>
           <p className="state-title">Что будете вести?</p>
           <SectionPicker value={sections} onChange={setSections} disabled={busy} />
@@ -51,7 +53,7 @@ export function Welcome({ access }: { access: Waiting }) {
           <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={() => void create()}>
             {busy ? 'Создаём…' : 'Создать список'}
           </button>
-          <p className="hint">Партнёр уже прислал ссылку? Откройте её, создавать список не нужно.</p>
+          <p className="hint">Вам уже прислали ссылку? Откройте её, создавать список не нужно.</p>
           <FieldError message={error ?? undefined} />
           <Privacy />
         </>
@@ -60,24 +62,16 @@ export function Welcome({ access }: { access: Waiting }) {
         <>
           <div className="state-icon">🔒</div>
           <p className="state-title">Список закрыт</p>
-          <p className="hint">Присоединиться к чужому списку по ссылке от партнёра всё ещё можно.</p>
+          <p className="hint">Присоединиться к чужому списку по приглашению всё ещё можно.</p>
         </>
       )}
       {access.status === 'invite' && (
         <>
           <div className="state-icon">💌</div>
-          <p className="state-title">Пригласите партнёра</p>
-          <p className="hint">Список откроется, когда партнёр перейдёт по ссылке. Она сработает один раз.</p>
-          <button
-            type="button"
-            className="btn btn-primary btn-block"
-            onClick={() => {
-              haptic.tap();
-              openTelegram(shareUrl(access.link));
-            }}
-          >
-            Отправить приглашение
-          </button>
+          <p className="state-title">Пригласите первого участника</p>
+          <p className="hint">Список откроется, когда человек перейдёт по ссылке. Остальных можно добавить сразу или потом, по
+            той же ссылке.</p>
+          <InviteButton link={access.link} />
           <p className="hint">
             <code className="invite-link">{access.link}</code>
           </p>

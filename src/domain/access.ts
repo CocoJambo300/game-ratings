@@ -10,24 +10,29 @@ export interface Limits {
 /** How far the current person has got to a shared list. Same shape as in supabase/functions/api/access.ts. */
 export type Access =
   | { status: 'none' | 'rejected' }
-  /** The list is created, but the partner has not joined yet. */
+  /** The list is created, but nobody else has joined yet. */
   | { status: 'invite'; link: string }
   | ReadyAccess;
 
 export interface ReadyAccess {
   status: 'ready';
   session: Session;
+  /** Link for new members; null when the group is full. */
+  invite: string | null;
   canLeave: boolean;
   /** The limits are already raised. */
   plus: boolean;
-  /** Total support of the couple in Telegram Stars. */
+  /** Total support of the group in Telegram Stars. */
   stars: number;
   limits: Limits;
-  /** Categories the couple keeps track of; never empty. */
+  /** Categories the group keeps track of; never empty. */
   sections: Section[];
   /** May open the panel with statistics. */
   admin: boolean;
 }
+
+/** Same number as in supabase/functions/_shared/groups.ts. */
+export const MAX_MEMBERS = 5;
 
 /** Same amounts as in supabase/functions/api/access.ts. */
 export const SUPPORT_STARS = [50, 100, 250] as const;
@@ -40,6 +45,9 @@ export const PLUS_LIMITS: Limits = { games: 1000, covers: 500 };
 export function uploadedCovers(games: readonly Game[]): number {
   return games.filter((g) => g.coverFileId !== null).length;
 }
+
+/** Same text as in supabase/functions/_shared/groups.ts. */
+export const INVITE_NOTE = 'Все, кто перейдёт по этой ссылке, станут участниками вашей группы. Будьте аккуратны.';
 
 export function shareUrl(inviteLink: string): string {
   const text = 'Давай вести общий список с оценками';

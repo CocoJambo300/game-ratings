@@ -39,7 +39,7 @@ export function gameDto(row: GameRow) {
       userId: r.user_id,
       score: r.score,
       comment: r.comment,
-      reaction: r.reaction,
+      reactions: r.reactions.map((x) => ({ userId: x.user_id, emoji: x.emoji })),
       updatedAt: new Date(r.updated_at).toISOString(),
     })),
   };
@@ -112,8 +112,8 @@ export async function handle(
   newId: () => string = () => crypto.randomUUID(),
 ): Promise<unknown> {
   const me = session.me.id;
-  const tellPartner = (text: string | null) => {
-    if (text) notify(session.partner.id, text);
+  const tellOthers = (text: string | null) => {
+    if (text) for (const m of session.others) notify(m.id, text);
   };
 
   switch (action) {
@@ -138,7 +138,7 @@ export async function handle(
       if (rating && (rating.value.score !== null || rating.value.comment !== null)) {
         await repo.upsertRating(id, me, rating.value.score, rating.value.comment);
       }
-      tellPartner(gameAddedText(session.me.name, game.value, rating?.value ?? null));
+      tellOthers(gameAddedText(session.me.name, game.value, rating?.value ?? null));
       return loadGame(repo, id);
     }
 
@@ -155,7 +155,7 @@ export async function handle(
       if (before.cover_file_id && before.cover_file_id !== game.value.coverFileId) {
         await removeCoverQuietly(repo, before.cover_file_id);
       }
-      tellPartner(gameUpdatedText(session.me.name, before, game.value));
+      tellOthers(gameUpdatedText(session.me.name, before, game.value));
       return loadGame(repo, id);
     }
 
@@ -164,12 +164,12 @@ export async function handle(
       const deleted = await repo.deleteGame(id);
       if (!deleted) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
       await removeCoverQuietly(repo, deleted.cover_file_id);
-      tellPartner(gameDeletedText(session.me.name, deleted));
+      tellOthers(gameDeletedText(session.me.name, deleted));
       return { deleted: true };
     }
 
     case 'setMyRating': {
-      // The rating always belongs to the verified caller: the partner's rating can't be edited.
+      // The rating always belongs to the verified caller: nobody else's rating can be edited.
       const gameId = requireId(input.gameId);
       const rating = parseRatingInput(input.rating);
       rejectInvalid(rating.errors);
@@ -178,28 +178,30 @@ export async function handle(
       await repo.upsertRating(gameId, me, rating.value.score, rating.value.comment);
       const old = before.ratings.find((r) => r.user_id === me);
       // Nothing is left to react to.
-      if (old?.reaction && rating.value.score === null && rating.value.comment === null) {
-        await repo.setReaction(gameId, me, null);
+      if (old?.reactions.length && rating.value.score === null && rating.value.comment === null) {
+        await repo.clearReactions(old.id);
       }
-      tellPartner(ratingText(session.me.name, before.title, old, rating.value));
+      tellOthers(ratingText(session.me.name, before.title, old, rating.value));
       return loadGame(repo, gameId);
     }
 
     case 'setReaction': {
-      // Reactions go only to the partner's rating: there is no way to react to your own.
+      // Reactions go only to the ratings of others: there is no way to react to your own.
       const gameId = requireId(input.gameId);
       const reaction = input.reaction ?? null;
       if (reaction !== null && (typeof reaction !== 'string' || !REACTIONS.includes(reaction)))
         throw new ApiError('VALIDATION', 'Неизвестная реакция');
+      // An app opened before groups of five does not say whose rating it is.
+      const userId = input.userId ?? (session.others.length === 1 ? session.others[0].id : null);
+      if (!session.others.some((m) => m.id === userId)) throw new ApiError('VALIDATION', 'Неизвестный участник');
       const before = await repo.getGame(gameId);
       if (!before) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
-      const target = before.ratings.find((r) => r.user_id === session.partner.id);
+      const target = before.ratings.find((r) => r.user_id === userId);
       if (!target || (target.score === null && target.comment === null))
         throw new ApiError('VALIDATION', 'Пока не на что реагировать: оценки ещё нет');
-      if (!(await repo.setReaction(gameId, session.partner.id, reaction)))
-        throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
-      if (reaction !== null && reaction !== target.reaction)
-        tellPartner(reactionText(session.me.name, before.title, reaction, target.comment));
+      await repo.setReaction(target.id, me, reaction);
+      if (reaction !== null && reaction !== target.reactions.find((r) => r.user_id === me)?.emoji)
+        notify(target.user_id, reactionText(session.me.name, before.title, reaction, target.comment));
       return loadGame(repo, gameId);
     }
 

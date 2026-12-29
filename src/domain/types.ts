@@ -20,10 +20,11 @@ export interface Member {
   name: string;
 }
 
-/** Who is using the app right now and who the partner is. */
+/** Who is using the app right now and who else is in the group. */
 export interface Session {
   me: Member;
-  partner: Member;
+  /** One to four people, in the order they joined. */
+  others: Member[];
 }
 
 export interface Rating {
@@ -31,8 +32,8 @@ export interface Rating {
   /** Integer 1–10, or null when the user left only a comment. */
   score: number | null;
   comment: string | null;
-  /** Emoji the other member left on this rating. */
-  reaction: Reaction | null;
+  /** Emoji from the other members, at most one from each. */
+  reactions: { userId: UserId; emoji: Reaction }[];
   updatedAt: string;
 }
 

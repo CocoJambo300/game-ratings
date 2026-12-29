@@ -1,4 +1,4 @@
-// Everything around the list itself: starting one, inviting a partner, leaving,
+// Everything around the list itself: starting one, inviting others, leaving,
 // the owner's panel. Other actions go to service.ts with the caller's own group.
 
 import {
@@ -32,6 +32,8 @@ export type Access =
   | {
       status: 'ready';
       session: Session;
+      /** Link for new members; null when the group is full. */
+      invite: string | null;
       canLeave: boolean;
       plus: boolean;
       stars: number;
@@ -53,9 +55,12 @@ export interface AccessDeps {
 }
 
 function sessionOf(group: Group | null, userId: number): Session | null {
-  if (group?.status !== 'approved' || group.members.length !== 2) return null;
-  return sessionFor([group.members[0], group.members[1]], userId);
+  if (group?.status !== 'approved' || group.members.length < 2) return null;
+  return sessionFor(group.members, userId);
 }
+
+/** The two from ALLOWED_USERS: their names are set by hand and they cannot leave. */
+const isOwner = (owners: AccessDeps['owners'], userId: number) => owners?.some((m) => m.id === userId) ?? false;
 
 function accessOf(group: Group | null, userId: number, owners: AccessDeps['owners']): Access {
   if (!group) return { status: 'none' };
@@ -64,8 +69,10 @@ function accessOf(group: Group | null, userId: number, owners: AccessDeps['owner
   if (session)
     return {
       status: 'ready',
-      session,
-      canLeave: !group.home,
+      // An app opened before groups of five still reads `partner`.
+      session: { ...session, partner: session.others[0] } as Session,
+      invite: group.inviteCode && inviteLink(group.inviteCode),
+      canLeave: !isOwner(owners, userId),
       plus: hasPlus(group),
       stars: group.stars,
       limits: limitsOf(group),
@@ -83,17 +90,17 @@ export async function dispatch(
 ): Promise<unknown> {
   const { groups, owners, telegram } = deps;
   let group = await groups.find(user.id);
-  if (!group && owners?.some((m) => m.id === user.id)) {
+  if (!group && owners && isOwner(owners, user.id)) {
     await groups.ensureHome(owners);
     group = await groups.find(user.id);
   }
 
   switch (action) {
     case 'access': {
-      // Usernames change; the names of the home group are set by hand.
+      // Usernames change; the owners' names are set by hand.
       const me = group?.members.find((m) => m.id === user.id);
       const name = displayName(user);
-      if (group && !group.home && me && me.name !== name) {
+      if (group && !isOwner(owners, user.id) && me && me.name !== name) {
         await groups.rename(user.id, name);
         me.name = name;
       }
@@ -129,9 +136,10 @@ export async function dispatch(
         // The list is already gone: leftover files must not turn it into an error.
         await deps.removeCovers(left.groupId).catch((e) => console.error('covers cleanup failed', left.groupId, e));
       } else {
-        const partner = group?.members.find((m) => m.id !== user.id);
-        if (partner)
-          deps.notify(partner.id, '👋 Партнёр вышел из общего списка. Записи и ваши оценки остались у вас.');
+        const name = group?.members.find((m) => m.id === user.id)?.name;
+        for (const m of group?.members ?? [])
+          if (m.id !== user.id)
+            deps.notify(m.id, `👋 ${name}: больше не в общем списке. Записи и ваши оценки остались.`);
       }
       return { status: 'none' } satisfies Access;
     }
@@ -144,7 +152,7 @@ export async function dispatch(
       // Telegram Stars: currency XTR, no payment provider.
       const url = await telegram('createInvoiceLink', {
         title: 'Поддержать автора',
-        description: `Когда ваша пара наберёт ${PLUS_STARS} звёзд, лимиты навсегда вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек.`,
+        description: `Когда ваша группа наберёт ${PLUS_STARS} звёзд, лимиты навсегда вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек.`,
         payload: 'support',
         currency: 'XTR',
         prices: [{ label: 'Поддержка', amount: stars }],

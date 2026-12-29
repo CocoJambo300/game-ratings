@@ -65,7 +65,7 @@ describe('members', () => {
 
   it('resolves only members', () => {
     const m = parseAllowedUsers('111:Аня,222:Боря')!;
-    expect(sessionFor(m, 222)).toEqual({ me: { id: 222, name: 'Боря' }, partner: { id: 111, name: 'Аня' } });
+    expect(sessionFor(m, 222)).toEqual({ me: { id: 222, name: 'Боря' }, others: [{ id: 111, name: 'Аня' }] });
     expect(sessionFor(m, 333)).toBeNull();
   });
 });
@@ -76,6 +76,7 @@ class MemoryRepo implements Repo {
   games: GameRow[] = [];
   covers = new Map<string, Uint8Array>();
   private nextId = 1;
+  private nextRatingId = 1;
 
   limits = { games: 200, covers: 100 };
   async countFiles() {
@@ -117,13 +118,18 @@ class MemoryRepo implements Repo {
     const r = g.ratings.find((x) => x.user_id === userId);
     const updated_at = new Date().toISOString();
     if (r) Object.assign(r, { score, comment, updated_at });
-    else g.ratings.push({ game_id: gameId, user_id: userId, score, comment, reaction: null, updated_at });
+    else g.ratings.push({ game_id: gameId, user_id: userId, score, comment, reactions: [], updated_at, id: this.nextRatingId++ });
   }
-  async setReaction(gameId: number, userId: number, reaction: string | null) {
-    const r = this.games.find((x) => x.id === gameId)?.ratings.find((x) => x.user_id === userId);
-    if (!r) return false;
-    r.reaction = reaction;
-    return true;
+  private rating(id: number) {
+    return this.games.flatMap((g) => g.ratings).find((r) => r.id === id)!;
+  }
+  async setReaction(ratingId: number, userId: number, emoji: string | null) {
+    const r = this.rating(ratingId);
+    r.reactions = r.reactions.filter((x) => x.user_id !== userId);
+    if (emoji) r.reactions.push({ user_id: userId, emoji });
+  }
+  async clearReactions(ratingId: number) {
+    this.rating(ratingId).reactions = [];
   }
   async uploadCover(path: string, bytes: Uint8Array) {
     this.covers.set(path, bytes);
@@ -136,8 +142,8 @@ class MemoryRepo implements Repo {
   }
 }
 
-const session: Session = { me: { id: 111, name: 'Аня' }, partner: { id: 222, name: 'Боря' } };
-const partnerSession: Session = { me: session.partner, partner: session.me };
+const session: Session = { me: { id: 111, name: 'Аня' }, others: [{ id: 222, name: 'Боря' }] };
+const partnerSession: Session = { me: session.others[0], others: [session.me] };
 const UUID = '0b6f2b5e-6f0a-4c38-9a55-2f1d2f1c0a11';
 
 const gameInput = {
@@ -265,7 +271,7 @@ describe('service', () => {
     await expectApiError(run('setReaction', { gameId: 9, reaction: '🔥' }, partnerSession), 'NOT_FOUND');
 
     const g = await run('setReaction', { gameId: 1, reaction: '🔥' }, partnerSession);
-    expect(g).toMatchObject({ ratings: [{ userId: 111, score: 9, comment: 'топ', reaction: '🔥' }] });
+    expect(g).toMatchObject({ ratings: [{ userId: 111, score: 9, comment: 'топ', reactions: [{ userId: 222, emoji: '🔥' }] }] });
     expect(sent).toEqual([{ chatId: 111, text: '🔥 Боря: реакция на комментарий к «Hades»\n💬 топ' }]);
 
     // The same reaction again and removing it are silent.
@@ -276,9 +282,39 @@ describe('service', () => {
     // A new score keeps the reaction, an emptied rating drops it.
     await run('setReaction', { gameId: 1, reaction: '❤️' }, partnerSession);
     await run('setMyRating', { gameId: 1, rating: { score: 8, comment: 'топ' } });
-    expect(repo.games[0].ratings[0].reaction).toBe('❤️');
+    expect(repo.games[0].ratings[0].reactions).toEqual([{ user_id: 222, emoji: '❤️' }]);
     await run('setMyRating', { gameId: 1, rating: { score: null, comment: null } });
-    expect(repo.games[0].ratings[0].reaction).toBeNull();
+    expect(repo.games[0].ratings[0].reactions).toEqual([]);
+  });
+
+  it('works for five: news go to everyone else, a reaction only to its addressee', async () => {
+    const repo = new MemoryRepo();
+    const people = [1, 2, 3, 4, 5].map((id) => ({ id, name: `P${id}` }));
+    let sent: number[] = [];
+    const run = (id: number, action: string, input: Record<string, unknown>) =>
+      handle(action, input, sessionFor(people, id)!, repo, (chatId) => void sent.push(chatId));
+
+    await run(3, 'createGame', { game: gameInput, myRating: { score: 9, comment: null } });
+    expect(sent).toEqual([1, 2, 4, 5]);
+    await run(1, 'setMyRating', { gameId: 1, rating: { score: 5, comment: null } });
+
+    sent = [];
+    await run(2, 'setReaction', { gameId: 1, userId: 3, reaction: '🔥' });
+    await run(4, 'setReaction', { gameId: 1, userId: 3, reaction: '👍' });
+    await run(2, 'setReaction', { gameId: 1, userId: 3, reaction: '😂' });
+    await run(2, 'setReaction', { gameId: 1, userId: 1, reaction: '👎' });
+    expect(sent).toEqual([3, 3, 3, 1]);
+    const g = await run(4, 'setReaction', { gameId: 1, userId: 3, reaction: null });
+    expect(g).toMatchObject({
+      ratings: [
+        { userId: 3, reactions: [{ userId: 2, emoji: '😂' }] },
+        { userId: 1, reactions: [{ userId: 2, emoji: '👎' }] },
+      ],
+    });
+
+    // Own rating, a stranger, nobody named, and no rating yet.
+    for (const userId of [2, 99, undefined, 5])
+      await expectApiError(run(2, 'setReaction', { gameId: 1, userId, reaction: '🔥' }), 'VALIDATION');
   });
 
   it('updates and deletes games, cleaning up uploaded covers', async () => {

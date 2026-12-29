@@ -5,7 +5,8 @@ export interface Member {
 
 export interface Session {
   me: Member;
-  partner: Member;
+  /** Everyone else in the group: one to four people. */
+  others: Member[];
 }
 
 /**
@@ -34,9 +35,8 @@ export function parseAllowedUsers(raw: string | undefined | null): [Member, Memb
   return [members[0], members[1]];
 }
 
-export function sessionFor(members: [Member, Member], userId: number): Session | null {
+export function sessionFor(members: readonly Member[], userId: number): Session | null {
   const me = members.find((m) => m.id === userId);
   if (!me) return null;
-  const partner = members.find((m) => m.id !== userId)!;
-  return { me: { ...me }, partner: { ...partner } };
+  return { me: { ...me }, others: members.filter((m) => m.id !== userId).map((m) => ({ ...m })) };
 }

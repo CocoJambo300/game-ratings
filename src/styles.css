@@ -725,8 +725,8 @@ input[type='date'].input {
   padding: 14px;
 }
 
-/* Three tiles (no hours in «Кино»): the first one takes the whole row. */
-.tile:first-child:nth-last-child(3) {
+/* An odd number of tiles: the first one takes the whole row. */
+.tile:first-child:nth-last-child(odd) {
   grid-column: 1 / -1;
 }
 
@@ -1012,6 +1012,19 @@ input[type='date'].input {
   color: var(--accent);
 }
 
+.add-member {
+  margin-bottom: 12px;
+}
+
+.member {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.member:last-child {
+  margin-bottom: 10px;
+}
+
 .admin-link {
   margin-top: 8px;
 }
@@ -1031,4 +1044,12 @@ input[type='date'].input {
   gap: 12px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* Two usernames next to a title: long ones are cut. */
+.versus .hint {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

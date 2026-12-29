@@ -1,35 +1,48 @@
 import { averageScore, scoreOf } from './ratings';
-import type { Game, GameStatus, ItemKind, Session } from './types';
+import type { Game, GameStatus, ItemKind, Session, UserId } from './types';
 
-export type SortKey = 'finished' | 'average' | 'mine' | 'partner' | 'title';
+/** One of the other members in a sort or filter option. */
+type MemberKey = `member:${UserId}`;
+const memberKey = (id: UserId): MemberKey => `member:${id}`;
+const idOf = (key: MemberKey): UserId => Number(key.slice('member:'.length));
 
-export const SORT_LABELS: Record<SortKey, string> = {
-  finished: 'По дате', // the exact wording depends on the section
-  average: 'По средней оценке',
-  mine: 'По моей оценке',
-  partner: 'По оценке партнёра',
-  title: 'По названию',
-};
+export type SortKey = 'finished' | 'average' | 'mine' | 'title' | MemberKey;
 
-/** Games still waiting for a score (planned ones are not played yet, so they never match): from anyone, from me, from the partner, from both. */
-export type UnratedFilter = 'any' | 'mine' | 'partner' | 'both';
+export interface Option<T> {
+  key: T;
+  label: string;
+}
 
-export const UNRATED_FILTERS: readonly UnratedFilter[] = ['any', 'mine', 'partner', 'both'];
+/** `byDate` is worded differently in every section. */
+export function sortOptions(session: Session, byDate: string): Option<SortKey>[] {
+  return [
+    { key: 'finished', label: byDate },
+    { key: 'average', label: 'По средней оценке' },
+    { key: 'mine', label: 'По моей оценке' },
+    ...session.others.map((m) => ({ key: memberKey(m.id), label: `По оценке: ${m.name}` })),
+    { key: 'title', label: 'По названию' },
+  ];
+}
 
-export function unratedLabel(filter: UnratedFilter, session: Session): string {
-  return {
-    any: 'Ещё не оценено (все)',
-    mine: 'Нет моей оценки',
-    partner: `Нет оценки: ${session.partner.name}`,
-    both: 'Никто не оценил',
-  }[filter];
+/** Games still waiting for a score (planned ones are not played yet, so they never match): from anyone, from me, from one of the others, from everybody. */
+export type UnratedFilter = 'any' | 'mine' | 'all' | MemberKey;
+
+export function unratedOptions(session: Session): Option<UnratedFilter>[] {
+  return [
+    { key: 'any', label: 'Ещё не оценено (все)' },
+    { key: 'mine', label: 'Нет моей оценки' },
+    ...session.others.map((m) => ({ key: memberKey(m.id), label: `Нет оценки: ${m.name}` })),
+    { key: 'all', label: 'Никто не оценил' },
+  ];
 }
 
 function isUnrated(game: Game, filter: UnratedFilter, session: Session): boolean {
   if (game.status === 'planned') return false;
-  const mine = scoreOf(game, session.me.id) === null;
-  const partner = scoreOf(game, session.partner.id) === null;
-  return { any: mine || partner, mine, partner, both: mine && partner }[filter];
+  const missing = (id: UserId) => scoreOf(game, id) === null;
+  const everyone = [session.me, ...session.others].map((m) => m.id);
+  if (filter === 'any') return everyone.some(missing);
+  if (filter === 'all') return everyone.every(missing);
+  return missing(filter === 'mine' ? session.me.id : idOf(filter));
 }
 
 export interface ListFilters {
@@ -81,15 +94,16 @@ export function sortGames(games: readonly Game[], key: SortKey, session: Session
   const byFinished = (a: Game, b: Game) =>
     compareNullable(a.finishedAt, b.finishedAt, (x, y) => (x < y ? 1 : x > y ? -1 : 0));
 
-  const primary: (a: Game, b: Game) => number = {
-    finished: byFinished,
-    average: (a: Game, b: Game) => compareNullable(averageScore(a), averageScore(b), desc),
-    mine: (a: Game, b: Game) =>
-      compareNullable(scoreOf(a, session.me.id), scoreOf(b, session.me.id), desc),
-    partner: (a: Game, b: Game) =>
-      compareNullable(scoreOf(a, session.partner.id), scoreOf(b, session.partner.id), desc),
-    title: byTitle,
-  }[key];
+  const byScoreOf = (id: UserId) => (a: Game, b: Game) => compareNullable(scoreOf(a, id), scoreOf(b, id), desc);
+
+  const primary: (a: Game, b: Game) => number =
+    key === 'finished'
+      ? byFinished
+      : key === 'title'
+        ? byTitle
+        : key === 'average'
+          ? (a, b) => compareNullable(averageScore(a), averageScore(b), desc)
+          : byScoreOf(key === 'mine' ? session.me.id : idOf(key));
 
   return [...games].sort((a, b) => primary(a, b) || byFinished(a, b) || byTitle(a, b));
 }

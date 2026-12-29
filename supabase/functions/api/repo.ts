@@ -2,12 +2,13 @@
 // supabaseRepo.ts implements it with supabase-js; tests use an in-memory fake.
 
 export interface RatingRow {
+  id: number;
   game_id: number;
   user_id: number;
   score: number | null;
   comment: string | null;
-  /** Emoji left by the other member. */
-  reaction: string | null;
+  /** At most one from each of the other members. */
+  reactions: { user_id: number; emoji: string }[];
   updated_at: string;
 }
 
@@ -57,8 +58,10 @@ export interface Repo {
   /** Deletes the game (ratings go by ON DELETE CASCADE); returns the deleted row or null. */
   deleteGame(id: number): Promise<GameRow | null>;
   upsertRating(gameId: number, userId: number, score: number | null, comment: string | null): Promise<void>;
-  /** Sets the reaction on `userId`'s rating. Returns false if there is no such rating. */
-  setReaction(gameId: number, userId: number, reaction: string | null): Promise<boolean>;
+  /** Sets or removes (null) the reaction of `userId` to a rating found with getGame. */
+  setReaction(ratingId: number, userId: number, emoji: string | null): Promise<void>;
+  /** Removes everyone's reactions to a rating found with getGame. */
+  clearReactions(ratingId: number): Promise<void>;
 
   /** Stores an image in the private bucket under `path`. */
   uploadCover(path: string, bytes: Uint8Array, mime: string): Promise<void>;

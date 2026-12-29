@@ -1,7 +1,7 @@
 import type { Access } from '../domain/access';
 import type { GroupStats } from '../domain/admin';
 import type { Section } from '../domain/sections';
-import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
+import type { Game, GameInput, RatingInput, Reaction, UploadedCover, UserId } from '../domain/types';
 import { blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
 import { AccessDeniedError, DataError } from './errors';
@@ -116,8 +116,8 @@ export class SupabaseProvider implements DataProvider {
     return this.call<Game>('setMyRating', { gameId, rating });
   }
 
-  setReaction(gameId: number, reaction: Reaction | null): Promise<Game> {
-    return this.call<Game>('setReaction', { gameId, reaction });
+  setReaction(gameId: number, userId: UserId, reaction: Reaction | null): Promise<Game> {
+    return this.call<Game>('setReaction', { gameId, userId, reaction });
   }
 
   async uploadCover(image: Blob): Promise<UploadedCover> {

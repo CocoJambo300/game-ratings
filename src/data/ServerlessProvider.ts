@@ -1,6 +1,6 @@
 import { PLUS_LIMITS, type Access } from '../domain/access';
 import type { GroupStats } from '../domain/admin';
-import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
+import type { Game, GameInput, Member, RatingInput, Reaction, UploadedCover, UserId } from '../domain/types';
 import { base64ToBlob, blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
 import { AccessDeniedError, DataError } from './errors';
@@ -49,8 +49,8 @@ function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> 
  */
 export class ServerlessProvider implements DataProvider {
   async getAccess(): Promise<Access> {
-    const session = await call<Session>('me');
-    return { status: 'ready', session, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'], admin: false };
+    const { me, partner } = await call<{ me: Member; partner: Member }>('me');
+    return { status: 'ready', session: { me, others: [partner] }, invite: null, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'], admin: false };
   }
 
   requestAccess(): Promise<Access> {
@@ -93,7 +93,7 @@ export class ServerlessProvider implements DataProvider {
     return call<Game>('setMyRating', { gameId, rating });
   }
 
-  setReaction(_gameId: number, _reaction: Reaction | null): Promise<Game> {
+  setReaction(_gameId: number, _userId: UserId, _reaction: Reaction | null): Promise<Game> {
     return Promise.reject(new DataError('Реакции не поддерживаются этим сервером', 'UNSUPPORTED'));
   }
 

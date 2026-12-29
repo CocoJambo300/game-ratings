@@ -16,7 +16,7 @@ export interface GroupStats {
 export function summarize(groups: readonly GroupStats[]) {
   const sum = (f: (g: GroupStats) => number) => groups.reduce((n, g) => n + f(g), 0);
   return {
-    couples: groups.filter((g) => g.members.length === 2).length,
+    groups: groups.filter((g) => g.members.length > 1).length,
     waiting: groups.filter((g) => g.members.length === 1).length,
     records: sum((g) => g.games + g.cinema),
     covers: sum((g) => g.covers),

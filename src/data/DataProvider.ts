@@ -1,7 +1,7 @@
 import type { Access } from '../domain/access';
 import type { GroupStats } from '../domain/admin';
 import type { Section } from '../domain/sections';
-import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
+import type { Game, GameInput, RatingInput, Reaction, UploadedCover, UserId } from '../domain/types';
 
 /**
  * The only way the UI talks to storage. Implementations:
@@ -16,10 +16,10 @@ export interface DataProvider {
   /** Whether the user has a shared list and with whom. Works for anyone. */
   getAccess(): Promise<Access>;
 
-  /** Starts a new list; the next step is to invite the partner. */
+  /** Starts a new list; the next step is to invite someone. */
   requestAccess(sections: Section[]): Promise<Access>;
 
-  /** Changes the categories for both members; records of a hidden one are kept. */
+  /** Changes the categories for the whole group; records of a hidden one are kept. */
   setSections(sections: Section[]): Promise<Access>;
 
   /** Leaves the shared list; the last one to leave deletes it. */
@@ -31,7 +31,7 @@ export interface DataProvider {
   /** Link of a Telegram Stars invoice. */
   createSupportLink(stars: number): Promise<string>;
 
-  /** All games with both members' ratings. The list is small, so it is loaded whole. */
+  /** All games with everyone's ratings. The list is small, so it is loaded whole. */
   listGames(): Promise<Game[]>;
 
   /** Creates a game; optionally sets the current user's rating in the same call. */
@@ -45,8 +45,8 @@ export interface DataProvider {
   /** Sets the current user's own score and comment. Returns the updated game. */
   setMyRating(gameId: number, rating: RatingInput): Promise<Game>;
 
-  /** Sets (or removes, with null) the current user's reaction to the partner's rating. */
-  setReaction(gameId: number, reaction: Reaction | null): Promise<Game>;
+  /** Sets (or removes, with null) the current user's reaction to `userId`'s rating. */
+  setReaction(gameId: number, userId: UserId, reaction: Reaction | null): Promise<Game>;
 
   /** Stores an already compressed image and returns its ids. */
   uploadCover(image: Blob): Promise<UploadedCover>;
