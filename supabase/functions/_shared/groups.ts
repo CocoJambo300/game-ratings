@@ -63,8 +63,8 @@ export interface Limits {
   covers: number;
 }
 
-/** Price of every own group after the first one. 0 — free for now, while the feature is being tried out; the plan is 250. */
-export const NEW_GROUP_STARS = 0;
+/** Price of every own group after the first one; 0 makes them free. */
+export const NEW_GROUP_STARS = 250;
 /** While they are free, a person can be in this many groups they have started. */
 export const MAX_FREE_GROUPS = 3;
 /** This much support in total raises the limits for good. */

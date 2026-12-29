@@ -316,6 +316,7 @@ describe('access', () => {
     for (const stranger of [1, 99]) await expect(rename(stranger, 'Чужое', 2)).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
     // The next one gets its own number, and only the named group changes.
+    newGroupStars = 0;
     const second = await api(10, 'requestAccess', { another: true, sections: ['games'] });
     expect(second.groups.map((g: Row) => g.name)).toEqual(['🎬'.repeat(30), 'Группа 2']);
     expect((await rename(10, 'Старая', 2)).groups.map((g: Row) => g.name)).toEqual(['Старая', 'Группа 2']);
@@ -457,6 +458,7 @@ describe('several groups', () => {
     });
 
   it('gives a few more own groups for free while they have no price', async () => {
+    newGroupStars = 0;
     await makeCouple(10, 11);
     expect((await api(10, 'access')).newGroupStars).toBe(0);
     // A repeated request for the first list is not a request for one more.
@@ -476,6 +478,7 @@ describe('several groups', () => {
   });
 
   it('creates a group in the chat with the bot', async () => {
+    newGroupStars = 0;
     await press(10, 'new');
     const choices = sent.at(-1)!.body.reply_markup.inline_keyboard.flat();
     expect(choices.map((b: Row) => b.text)).toEqual(['Игры, Кино', 'Игры', 'Кино']);
@@ -509,7 +512,7 @@ describe('several groups', () => {
   });
 
   it('sells one more own group and creates it once, with raised limits', async () => {
-    newGroupStars = 250;
+    expect(newGroupStars).toBe(250); // the real price
     await expect(api(10, 'newGroupLink', { sections: ['games'] })).rejects.toMatchObject({ code: 'VALIDATION' });
     await makeCouple(10, 11);
     expect(await api(10, 'access')).toMatchObject({ groupId: 2, newGroupStars: 250 });
