@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
   if (message?.chat?.type === 'private') {
     await callApi('sendMessage', {
       chat_id: message.chat.id,
-      text: '🎮🎬 Наш общий список игр, фильмов и сериалов — оценки, комментарии и статистика.',
+      text: '🎮🎬 Наш общий список игр и кино — оценки и статистика',
       reply_markup: {
         inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: WEBAPP_URL } }]],
       },
