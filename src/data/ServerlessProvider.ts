@@ -50,7 +50,7 @@ function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> 
 export class ServerlessProvider implements DataProvider {
   async getAccess(): Promise<Access> {
     const { me, partner } = await call<{ me: Member; partner: Member }>('me');
-    return { status: 'ready', session: { me, others: [partner] }, invite: null, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'], admin: false };
+    return { status: 'ready', session: { me, others: [partner] }, invite: null, canLeave: false, removable: [], plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'], admin: false };
   }
 
   requestAccess(): Promise<Access> {
@@ -63,6 +63,10 @@ export class ServerlessProvider implements DataProvider {
 
   leaveGroup(): Promise<Access> {
     return Promise.reject(new DataError('Выход не поддерживается этим сервером', 'UNSUPPORTED'));
+  }
+
+  removeMember(): Promise<Access> {
+    return Promise.reject(new DataError('Удаление участников не поддерживается этим сервером', 'UNSUPPORTED'));
   }
 
   getAdminStats(): Promise<GroupStats[]> {

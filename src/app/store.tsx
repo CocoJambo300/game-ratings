@@ -33,6 +33,7 @@ interface StoreValue {
   requestAccess(sections: Section[]): Promise<void>;
   setSections(sections: Section[]): Promise<void>;
   leaveGroup(): Promise<void>;
+  removeMember(userId: UserId): Promise<void>;
   createSupportLink(stars: number): Promise<string>;
   getAdminStats(): Promise<GroupStats[]>;
   games: Game[];
@@ -151,6 +152,13 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
         if (fresh.status === 'ready') setAccess(fresh);
       },
       leaveGroup: () => provider.leaveGroup().then(applyAccess),
+      removeMember: async (userId) => {
+        const fresh = await provider.removeMember(userId);
+        if (fresh.status !== 'ready') return applyAccess(fresh);
+        setAccess(fresh);
+        // Their ratings are gone from the records.
+        setGames(await provider.listGames());
+      },
       createSupportLink: (stars) => provider.createSupportLink(stars),
       getAdminStats,
       games,

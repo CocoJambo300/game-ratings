@@ -25,6 +25,9 @@ export interface DataProvider {
   /** Leaves the shared list; the last one to leave deletes it. */
   leaveGroup(): Promise<Access>;
 
+  /** Removes a member with their ratings and reactions; only for the creator of the group. */
+  removeMember(userId: UserId): Promise<Access>;
+
   /** All lists in numbers; only for the owner of the app. */
   getAdminStats(): Promise<GroupStats[]>;
 

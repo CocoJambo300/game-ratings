@@ -9,11 +9,12 @@ import { Screen } from '../components/Screen';
 import { errorMessage } from '../data/errors';
 import { MAX_MEMBERS, PLUS_LIMITS, PLUS_STARS, SUPPORT_STARS, uploadedCovers } from '../domain/access';
 import type { Section as SectionKey } from '../domain/sections';
+import type { Member } from '../domain/types';
 import { alertDialog, confirmDialog, haptic, payInvoice } from '../telegram/webapp';
 
 export function About() {
   const { back } = useRouter();
-  const { access, games, refreshAccess, setSections, leaveGroup, createSupportLink } = useStore();
+  const { access, games, refreshAccess, setSections, leaveGroup, removeMember, createSupportLink } = useStore();
   const session = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +52,27 @@ export function About() {
     }
   }
 
+  async function remove(member: Member) {
+    haptic.warning();
+    const alone = session.others.length === 1;
+    const ok = await confirmDialog(
+      `Удалить ${member.name} из группы? Оценки, комментарии и реакции этого участника удалятся, записи останутся. Это нельзя отменить.${
+        alone ? ' Вы останетесь в группе одни, и список откроется снова, только когда кто-нибудь присоединится.' : ''
+      }`,
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await removeMember(member.id);
+      haptic.success();
+    } catch (e) {
+      haptic.error();
+      await alertDialog(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function leave() {
     haptic.warning();
     const ok = await confirmDialog(
@@ -74,8 +96,21 @@ export function About() {
           <ul className="rank-list">
             {[session.me, ...session.others].map((m) => (
               <li key={m.id} className="member">
-                {m.name}
-                {m.id === session.me.id && <span className="hint"> (вы)</span>}
+                <span>
+                  {m.name}
+                  {m.id === session.me.id && <span className="hint"> (вы)</span>}
+                </span>
+                {access.removable.includes(m.id) && (
+                  <button
+                    type="button"
+                    className="member-remove"
+                    aria-label={`Удалить ${m.name}`}
+                    disabled={busy}
+                    onClick={() => void remove(m)}
+                  >
+                    Удалить
+                  </button>
+                )}
               </li>
             ))}
           </ul>

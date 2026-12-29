@@ -88,6 +88,10 @@ export class SupabaseProvider implements DataProvider {
     return this.call<Access>('leaveGroup');
   }
 
+  removeMember(userId: UserId): Promise<Access> {
+    return this.call<Access>('removeMember', { userId });
+  }
+
   getAdminStats(): Promise<GroupStats[]> {
     return this.call<GroupStats[]>('adminStats');
   }

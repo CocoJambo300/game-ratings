@@ -35,6 +35,8 @@ export interface Group {
   /** Works for everyone until the group is full (then null); changes when somebody leaves. */
   inviteCode: string | null;
   members: Member[];
+  /** Who has been in the group longest: may remove others. Same rule as in the SQL function remove_member. */
+  creatorId: number;
   /** Total support of the group in Telegram Stars. */
   stars: number;
   sections: string[];
@@ -84,6 +86,8 @@ export interface Groups {
   findByInvite(code: string): Promise<Group | null>;
   join(code: string, user: Member): Promise<JoinResult>;
   leave(userId: number): Promise<{ groupId: number; deleted: boolean } | null>;
+  /** Removes a member on behalf of the creator; false when it is not allowed. */
+  remove(creatorId: number, userId: number): Promise<boolean>;
   /** Returns false if this payment has already been counted. */
   recordPayment(chargeId: string, userId: number, stars: number): Promise<boolean>;
   /** Cheap query for the keep-alive ping. */
@@ -109,7 +113,7 @@ export function displayName(user: { first_name?: string; username?: string }): s
   return [...(user.first_name ?? '').trim()].slice(0, 32).join('') || 'Без имени';
 }
 
-const COLUMNS = 'id, status, home, invite_code, sections, members (user_id, name, slot), payments (stars)';
+const COLUMNS = 'id, status, home, invite_code, sections, members (user_id, name, slot, joined_at), payments (stars)';
 
 interface Row {
   id: number;
@@ -117,7 +121,7 @@ interface Row {
   home: boolean;
   invite_code: string | null;
   sections: string[];
-  members: { user_id: number; name: string; slot: number }[];
+  members: { user_id: number; name: string; slot: number; joined_at: string }[];
   payments: { stars: number }[];
 }
 
@@ -127,13 +131,15 @@ interface StatsRow extends Omit<GroupStats, 'createdAt' | 'lastActivity'> {
 }
 
 function toGroup(row: Row): Group {
+  const members = [...row.members].sort((a, b) => a.slot - b.slot);
   return {
     id: row.id,
     status: row.status,
     home: row.home,
     inviteCode: row.invite_code,
     sections: row.sections,
-    members: [...row.members].sort((a, b) => a.slot - b.slot).map((m) => ({ id: m.user_id, name: m.name })),
+    creatorId: members.reduce((a, b) => (b.joined_at < a.joined_at ? b : a)).user_id,
+    members: members.map((m) => ({ id: m.user_id, name: m.name })),
     stars: row.payments.reduce((sum, p) => sum + p.stars, 0),
   };
 }
@@ -208,6 +214,11 @@ export function createGroups(db: SupabaseClient): Groups {
       check('leave_group', error);
       const res = data as { group_id: number; deleted: boolean } | null;
       return res && { groupId: res.group_id, deleted: res.deleted };
+    },
+    async remove(creatorId, userId) {
+      const { data, error } = await db.rpc('remove_member', { p_creator: creatorId, p_user: userId });
+      check('remove_member', error);
+      return data !== null;
     },
     async recordPayment(chargeId, userId, stars) {
       const { data, error } = await db.rpc('record_payment', { p_charge: chargeId, p_user: userId, p_stars: stars });

@@ -1016,8 +1016,22 @@ input[type='date'].input {
   margin-bottom: 12px;
 }
 
+.member-remove {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--destructive);
+  font: inherit;
+}
+
 .member {
-  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
   overflow-wrap: anywhere;
 }
 

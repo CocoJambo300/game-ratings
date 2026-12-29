@@ -1,5 +1,5 @@
 import type { Section } from './sections';
-import type { Game, Session } from './types';
+import type { Game, Session, UserId } from './types';
 
 export interface Limits {
   games: number;
@@ -20,6 +20,8 @@ export interface ReadyAccess {
   /** Link for new members; null when the group is full. */
   invite: string | null;
   canLeave: boolean;
+  /** Members this person may remove; empty for everyone but the creator of the group. */
+  removable: UserId[];
   /** The limits are already raised. */
   plus: boolean;
   /** Total support of the group in Telegram Stars. */

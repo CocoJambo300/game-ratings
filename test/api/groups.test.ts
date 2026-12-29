@@ -82,7 +82,7 @@ class FakeDb {
 
 /** Same rules as the SQL functions in the migration (those are checked on a real Postgres separately). */
 class FakeGroups implements Groups {
-  groups: Group[] = [{ id: 1, status: 'approved', home: true, inviteCode: 'c'.repeat(32), members: [], stars: 0, sections: ['games', 'cinema'] }];
+  groups: Group[] = [{ id: 1, status: 'approved', home: true, inviteCode: 'c'.repeat(32), members: [], creatorId: 1, stars: 0, sections: ['games', 'cinema'] }];
   private next = 2;
   private codes = 0;
   private newCode() {
@@ -100,7 +100,7 @@ class FakeGroups implements Groups {
   async create(user: Member, sections: string[]) {
     if (await this.find(user.id)) return null;
     const id = this.next++;
-    this.groups.push({ id, status: 'approved', home: false, inviteCode: String(id).padStart(32, 'a'), members: [user], stars: 0, sections });
+    this.groups.push({ id, status: 'approved', home: false, inviteCode: String(id).padStart(32, 'a'), members: [user], creatorId: user.id, stars: 0, sections });
     return id;
   }
   async rename(id: number, name: string) {
@@ -126,8 +126,15 @@ class FakeGroups implements Groups {
     if (!g) return null;
     g.members = g.members.filter((m) => m.id !== id);
     if (g.members.length === 0) this.groups = this.groups.filter((x) => x !== g);
-    else g.inviteCode = this.newCode();
+    else {
+      g.inviteCode = this.newCode();
+      g.creatorId = g.members[0].id; // they are kept in the order of joining
+    }
     return { groupId: g.id, deleted: g.members.length === 0 };
+  }
+  async remove(creatorId: number, userId: number) {
+    const g = this.groups.find((x) => x.creatorId === creatorId && creatorId !== userId && x.members.some((m) => m.id === userId));
+    return g !== undefined && (await this.leave(userId)) !== null;
   }
   private charges = new Set<string>();
   async recordPayment(charge: string, userId: number, stars: number) {
@@ -201,6 +208,7 @@ describe('access', () => {
     expect(await api(2, 'access')).toEqual({
       status: 'ready',
       canLeave: false,
+      removable: [],
       plus: true,
       stars: 0,
       limits: { games: 1000, covers: 500 },
@@ -333,6 +341,43 @@ describe('groups of up to five', () => {
     await expect(api(1, 'leaveGroup')).rejects.toMatchObject({ code: 'VALIDATION' });
     expect(await api(30, 'leaveGroup')).toEqual({ status: 'none' });
     expect((await api(2, 'access')).session.others).toEqual([OWNERS[0]]);
+  });
+
+  it('only the creator removes members; the right passes on when they leave', async () => {
+    await makeCouple(10, 11);
+    await makeCouple(20, 21);
+    for (const id of [12, 13]) await join(10, id);
+    const { invite } = await api(10, 'access');
+    expect((await api(10, 'access')).removable).toEqual([11, 12, 13]);
+    expect((await api(11, 'access')).removable).toEqual([]);
+
+    // Not the creator, a creator of another group, a stranger, oneself, nobody.
+    for (const [who, whom] of [[11, 12], [11, 10], [20, 11], [99, 11], [10, 10], [10, 21], [10, undefined], [10, '11']])
+      await expect(api(who as number, 'removeMember', { userId: whom })).rejects.toMatchObject({ code: 'VALIDATION' });
+
+    sent.length = 0;
+    const access = await api(10, 'removeMember', { userId: 12 });
+    expect(access.session.others.map((m: Member) => m.id)).toEqual([11, 13]);
+    expect(sent.map((s) => s.body.chat_id)).toEqual([12, 11, 13]);
+    expect(await api(12, 'access')).toEqual({ status: 'none' });
+    await expect(api(12, 'listGames')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    // The old link does not let them back in.
+    await press(12, `join:${invite.split('start=')[1]}`);
+    expect(await api(12, 'access')).toEqual({ status: 'none' });
+
+    await api(10, 'leaveGroup');
+    expect((await api(11, 'access')).removable).toEqual([13]);
+    expect((await api(11, 'removeMember', { userId: 13 })).status).toBe('invite');
+  });
+
+  it('in the original list guests can be removed, the couple cannot', async () => {
+    await api(1, 'access');
+    await join(2, 30);
+    expect((await api(1, 'access')).removable).toEqual([30]);
+    expect((await api(2, 'access')).removable).toEqual([]);
+    await expect(api(1, 'removeMember', { userId: 2 })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(api(2, 'removeMember', { userId: 30 })).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect((await api(1, 'removeMember', { userId: 30 })).session.others).toEqual([OWNERS[1]]);
   });
 
   it('stores reactions of several people', async () => {

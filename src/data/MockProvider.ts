@@ -97,7 +97,7 @@ export class MockProvider implements DataProvider {
   private readonly meId: UserId;
   private readonly denied: boolean;
   private readonly latency: number;
-  private readonly members: Member[];
+  private members: Member[];
   private access: Access['status'];
   private sections: Section[] = ['games', 'cinema'];
 
@@ -180,7 +180,7 @@ export class MockProvider implements DataProvider {
   async getAccess(): Promise<Access> {
     const invite = `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}`;
     if (this.access === 'ready')
-      return { status: 'ready', session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
+      return { status: 'ready', session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, removable: this.meId === 1 ? this.members.slice(1).map((m) => m.id) : [], plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
     await this.tick();
     if (this.access === 'invite')
       return { status: 'invite', link: invite };
@@ -200,6 +200,12 @@ export class MockProvider implements DataProvider {
 
   leaveGroup(): Promise<Access> {
     this.access = 'none';
+    return this.getAccess();
+  }
+
+  removeMember(userId: UserId): Promise<Access> {
+    this.members = this.members.filter((m) => m.id !== userId);
+    if (this.members.length < 2) this.access = 'invite';
     return this.getAccess();
   }
 

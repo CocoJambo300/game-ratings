@@ -35,6 +35,8 @@ export type Access =
       /** Link for new members; null when the group is full. */
       invite: string | null;
       canLeave: boolean;
+      /** Ids of the members this person may remove; empty for everyone but the creator. */
+      removable: number[];
       plus: boolean;
       stars: number;
       limits: Limits;
@@ -73,6 +75,8 @@ function accessOf(group: Group | null, userId: number, owners: AccessDeps['owner
       session: { ...session, partner: session.others[0] } as Session,
       invite: group.inviteCode && inviteLink(group.inviteCode),
       canLeave: !isOwner(owners, userId),
+      removable:
+        group.creatorId === userId ? session.others.map((m) => m.id).filter((id) => !isOwner(owners, id)) : [],
       plus: hasPlus(group),
       stars: group.stars,
       limits: limitsOf(group),
@@ -142,6 +146,19 @@ export async function dispatch(
             deps.notify(m.id, `👋 ${name}: больше не в общем списке. Записи и ваши оценки остались.`);
       }
       return { status: 'none' } satisfies Access;
+    }
+
+    case 'removeMember': {
+      if (group?.creatorId !== user.id)
+        throw new ApiError('VALIDATION', 'Удалять участников может только создатель группы');
+      const removed = group.members.find((m) => m.id === input.userId);
+      if (!removed || !(await groups.remove(user.id, removed.id)))
+        throw new ApiError('VALIDATION', 'Этого участника удалить нельзя');
+      deps.notify(removed.id, '👋 Создатель группы убрал вас из общего списка.');
+      for (const m of group.members)
+        if (m.id !== user.id && m.id !== removed.id)
+          deps.notify(m.id, `👋 ${removed.name}: больше не в общем списке.`);
+      return accessOf(await groups.find(user.id), user.id, owners);
     }
 
     case 'supportLink': {
