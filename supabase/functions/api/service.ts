@@ -91,7 +91,7 @@ export function decodeBase64(data: string): Uint8Array {
 /** Uploaded files that may exist beyond the limit: chosen in the form but not saved yet. */
 const SPARE_FILES = 50;
 
-const LIMIT_HINT = 'Как увеличить: Статистика → О приложении.';
+const LIMIT_HINT = 'Как увеличить: ⚙️ Настройки.';
 
 async function requireRoomForCover(repo: Repo): Promise<void> {
   if ((await repo.countCovers()) >= repo.limits.covers)

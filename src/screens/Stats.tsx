@@ -1,8 +1,6 @@
 import { Fragment, useMemo } from 'react';
 import { useRouter } from '../app/router';
 import { useSections, useSession, useStore } from '../app/store';
-import { AddMember } from '../components/AddMember';
-import { GroupSwitcher } from '../components/GroupSwitcher';
 import { EmptyState, Section } from '../components/common';
 import { Screen } from '../components/Screen';
 import { Segmented } from '../components/Segmented';
@@ -45,9 +43,9 @@ function Tile({ value, label }: { value: string; label: string }) {
 
 export function Stats({ section: asked }: { section: SectionKey }) {
   const sections = useSections();
-  // The section may have been switched off in «О приложении» meanwhile.
+  // The section may have been switched off in the settings meanwhile.
   const section = sections.includes(asked) ? asked : sections[0];
-  const { games: allGames, access } = useStore();
+  const { games: allGames } = useStore();
   const text = SECTION_TEXT[section];
   const games = useMemo(() => itemsOf(allGames, section), [allGames, section]);
   const lastYear = useMemo(() => summaryYears(allGames)[0], [allGames]);
@@ -57,7 +55,6 @@ export function Stats({ section: asked }: { section: SectionKey }) {
 
   return (
     <Screen title={<RootTabs current="stats" />}>
-      {access && <GroupSwitcher groups={access.groups} current={access.groupId} />}
       {SHOW_YEAR_REVIEW && lastYear !== undefined && (
         <button
           type="button"
@@ -149,19 +146,6 @@ export function Stats({ section: asked }: { section: SectionKey }) {
             <Bars rows={GAME_STATUSES.map((st) => ({ label: text.statusLabels[st], count: s.byStatus[st] }))} />
           </Section>
         </>
-      )}
-      <AddMember />
-      <button type="button" className="btn btn-secondary btn-block" onClick={() => push({ name: 'about' })}>
-        О приложении
-      </button>
-      {access?.admin && (
-        <button
-          type="button"
-          className="btn btn-secondary btn-block admin-link"
-          onClick={() => push({ name: 'admin' })}
-        >
-          Админ-панель
-        </button>
       )}
     </Screen>
   );

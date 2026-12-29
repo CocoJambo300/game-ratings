@@ -6,7 +6,7 @@
 // so no extra secret is needed and only Telegram can call this function.
 
 import { createDb } from '../_shared/db.ts';
-import { createGroups } from '../_shared/groups.ts';
+import { createGroups, NEW_GROUP_STARS } from '../_shared/groups.ts';
 import { createTelegram } from '../_shared/telegram.ts';
 import { parseAllowedUsers } from '../api/members.ts';
 import { handleUpdate } from './logic.ts';
@@ -18,6 +18,7 @@ const deps = {
   groups: createGroups(createDb()),
   telegram: createTelegram(BOT_TOKEN),
   webAppUrl: WEBAPP_URL,
+  newGroupStars: NEW_GROUP_STARS,
   owners: parseAllowedUsers(Deno.env.get('ALLOWED_USERS')),
 };
 

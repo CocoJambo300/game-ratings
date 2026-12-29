@@ -2,8 +2,9 @@ import { useRouter } from '../app/router';
 import { useSections } from '../app/store';
 import { Segmented } from '../components/Segmented';
 import { SECTION_TEXT, type Section } from '../domain/sections';
+import { haptic } from '../telegram/webapp';
 
-type Tab = Section | 'stats';
+type Tab = Section | 'stats' | 'settings';
 
 export function RootTabs({ current }: { current: Tab }) {
   const { route, setRoot } = useRouter();
@@ -15,11 +16,29 @@ export function RootTabs({ current }: { current: Tab }) {
   // Statistics open for the section you came from.
   const section: Section = 'section' in route ? route.section : sections[0];
   return (
-    <Segmented<Tab>
-      ariaLabel="Разделы"
-      options={tabs}
-      value={current}
-      onChange={(tab) => setRoot(tab === 'stats' ? { name: 'stats', section } : { name: 'list', section: tab })}
-    />
+    <div className="root-tabs">
+      <Segmented<Tab>
+        ariaLabel="Разделы"
+        options={tabs}
+        value={current}
+        onChange={(tab) => {
+          if (tab === 'settings') return; // the gear is a separate button
+          setRoot(tab === 'stats' ? { name: 'stats', section } : { name: 'list', section: tab });
+        }}
+      />
+      <button
+        type="button"
+        className={`gear${current === 'settings' ? ' active' : ''}`}
+        aria-label="Настройки"
+        aria-pressed={current === 'settings'}
+        onClick={() => {
+          if (current === 'settings') return;
+          haptic.select();
+          setRoot({ name: 'settings' });
+        }}
+      >
+        ⚙️
+      </button>
+    </div>
   );
 }

@@ -3,6 +3,7 @@ import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
 import { AddMember } from '../components/AddMember';
 import { FieldError, Section } from '../components/common';
+import { GroupSwitcher } from '../components/GroupSwitcher';
 import { NewGroup } from '../components/NewGroup';
 import { Privacy } from '../components/Privacy';
 import { SectionPicker } from '../components/SectionPicker';
@@ -12,9 +13,11 @@ import { MAX_MEMBERS, PLUS_LIMITS, PLUS_STARS, SUPPORT_STARS, uploadedCovers } f
 import type { Section as SectionKey } from '../domain/sections';
 import type { Member } from '../domain/types';
 import { alertDialog, confirmDialog, haptic, payInvoice } from '../telegram/webapp';
+import { RootTabs } from './RootTabs';
 
-export function About() {
-  const { back } = useRouter();
+/** Behind the gear: the group and its members, the app itself, the owner's panel. */
+export function Settings() {
+  const { push } = useRouter();
   const { access, games, refreshAccess, setSections, leaveGroup, removeMember, createSupportLink } = useStore();
   const session = useSession();
   const [busy, setBusy] = useState(false);
@@ -91,7 +94,8 @@ export function About() {
   }
 
   return (
-    <Screen title="О приложении" onBack={back}>
+    <Screen title={<RootTabs current="settings" />}>
+      {access && <GroupSwitcher groups={access.groups} current={access.groupId} />}
       {access && (
         <Section title={`Участники: ${session.others.length + 1} из ${MAX_MEMBERS}`}>
           <ul className="rank-list">
@@ -118,6 +122,16 @@ export function About() {
           <AddMember />
         </Section>
       )}
+      {access?.admin && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-block admin-link"
+          onClick={() => push({ name: 'admin' })}
+        >
+          Админ-панель
+        </button>
+      )}
+      {access && <NewGroup access={access} />}
       {access && (
         <Section title="Что ведём">
           <SectionPicker value={access.sections} onChange={(s) => void changeSections(s)} disabled={busy} />
@@ -146,7 +160,6 @@ export function About() {
           </div>
         </Section>
       )}
-      {access && <NewGroup access={access} />}
       <Section title="Поддержать автора">
         <p className="hint about-text">
           {access?.plus

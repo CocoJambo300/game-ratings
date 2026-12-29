@@ -4,6 +4,7 @@ import {
   ALL_SECTIONS,
   displayName,
   INVITE_NOTE,
+  MAX_FREE_GROUPS,
   inviteLink,
   MAX_MEMBERS,
   parseSections,
@@ -21,6 +22,8 @@ export interface BotDeps {
   groups: Groups;
   telegram: Telegram;
   webAppUrl: string;
+  /** Price of the next own group (NEW_GROUP_STARS). */
+  newGroupStars: number;
   /** ALLOWED_USERS: the first one gets questions and news about payments. */
   owners: [Member, Member] | null;
 }
@@ -49,12 +52,30 @@ const GROUP_RE = /^group:([a-z,]+)$/;
 const CODE_RE = /^[0-9a-f]{32}$/;
 const INVALID_INVITE = 'Приглашение не действует: в группе уже нет мест или ссылка устарела. Попросите прислать новую.';
 
-/** "Open the app", plus "add a member" for those whose group has room. */
+/** "Open the app", "add a member" for those whose group has room, "create a group". */
 function menuMarkup(webAppUrl: string, group: Group | undefined) {
   const { inline_keyboard } = openAppMarkup(webAppUrl);
-  if (group?.status !== 'approved' || !group.inviteCode) return { inline_keyboard };
-  return { inline_keyboard: [...inline_keyboard, [{ text: '➕ Добавить участника', callback_data: 'invite' }]] };
+  const canInvite = group?.status === 'approved' && group.inviteCode;
+  return {
+    inline_keyboard: [
+      ...inline_keyboard,
+      ...(canInvite ? [[{ text: '➕ Добавить участника', callback_data: 'invite' }]] : []),
+      [{ text: '👥 Создать группу', callback_data: 'new' }],
+    ],
+  };
 }
+
+/** The invitation to forward, with the names, so that it is clear which group it is for. */
+function invitation(group: Group, code: string) {
+  const link = inviteLink(code);
+  const names = group.members.map((m) => m.name).join(', ');
+  return {
+    text: `Приглашение в вашу группу (${group.members.length} из ${MAX_MEMBERS}: ${names}):\n${link}\n\n⚠️ ${INVITE_NOTE}`,
+    share: [{ text: 'Отправить ссылку', url: shareUrl(link) }],
+  };
+}
+
+const SECTION_CHOICES = [ALL_SECTIONS, ...ALL_SECTIONS.map((s) => [s])];
 
 export async function handleUpdate(update: Update, deps: BotDeps): Promise<void> {
   if (update.pre_checkout_query) {
@@ -142,7 +163,7 @@ async function handleMessage(message: Message, deps: BotDeps): Promise<void> {
 }
 
 async function handleCallback(query: NonNullable<Update['callback_query']>, deps: BotDeps): Promise<void> {
-  const { groups, telegram, webAppUrl } = deps;
+  const { groups, telegram, webAppUrl, newGroupStars } = deps;
   const [kind, value = ''] = (query.data ?? '').split(':');
   const answer = (text?: string) =>
     telegram('answerCallbackQuery', { callback_query_id: query.id, ...(text && { text }) });
@@ -153,6 +174,7 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
         chat_id: query.message.chat.id,
         message_id: query.message.message_id,
         text,
+        link_preview_options: { is_disabled: true },
         ...(reply_markup !== undefined && { reply_markup }),
       });
   };
@@ -161,19 +183,59 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
     // Of several groups, the one opened last; the message names its members.
     const [group] = await groups.list(query.from.id);
     if (group?.status !== 'approved') {
-      await answer('Сначала создайте список в приложении.');
+      await answer('Сначала создайте группу.');
     } else if (!group.inviteCode) {
       await answer(`В группе уже ${MAX_MEMBERS} человек, больше добавить нельзя.`);
     } else {
-      const link = inviteLink(group.inviteCode);
+      const { text, share } = invitation(group, group.inviteCode);
       await answer();
       await telegram('sendMessage', {
         chat_id: query.from.id,
-        text: `Приглашение в вашу группу (${group.members.length} из ${MAX_MEMBERS}: ${group.members.map((m) => m.name).join(', ')}):\n${link}\n\n⚠️ ${INVITE_NOTE}`,
+        text,
         link_preview_options: { is_disabled: true },
-        reply_markup: { inline_keyboard: [[{ text: 'Отправить ссылку', url: shareUrl(link) }]] },
+        reply_markup: { inline_keyboard: [share] },
       });
     }
+    return;
+  }
+
+  if (kind === 'new') {
+    const me = { id: query.from.id, name: displayName(query.from) };
+    const own = (await groups.list(me.id)).filter((g) => g.createdBy === me.id).length;
+    if (own > 0 && newGroupStars > 0) {
+      await answer(`Ещё одна группа стоит ${newGroupStars} ⭐. Создать её можно в приложении: ⚙️ Настройки.`);
+      return;
+    }
+    const max = newGroupStars > 0 ? 1 : MAX_FREE_GROUPS;
+    const tooMany = `Своих групп может быть не больше ${MAX_FREE_GROUPS}.`;
+    if (own >= max) {
+      await answer(tooMany);
+      return;
+    }
+
+    const sections = parseSections(value.split(','));
+    if (!sections) {
+      await answer();
+      await telegram('sendMessage', {
+        chat_id: me.id,
+        text: 'Новая группа: отдельный список со своими участниками. Что будете вести? Это можно поменять потом.',
+        reply_markup: {
+          inline_keyboard: SECTION_CHOICES.map((s) => [{ text: sectionsText(s), callback_data: `new:${s.join(',')}` }]),
+        },
+      });
+      return;
+    }
+    const id = await groups.create(me, sections, max);
+    const group = id === null ? undefined : (await groups.list(me.id)).find((g) => g.id === id);
+    if (!group?.inviteCode) {
+      await answer(tooMany);
+      return;
+    }
+    await answer();
+    const { text, share } = invitation(group, group.inviteCode);
+    await edit(`🎉 Группа создана! Список откроется, когда вступит первый участник.\n\n${text}`, {
+      inline_keyboard: [share, ...openAppMarkup(webAppUrl, group.id).inline_keyboard],
+    });
     return;
   }
 

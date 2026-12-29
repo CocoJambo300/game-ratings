@@ -196,7 +196,7 @@ const api = (userId: number, action: string, input: Row = {}, username?: string)
   };
   return dispatch(action, input, { id: userId, first_name: `Имя${userId}`, username }, deps) as Promise<any>;
 };
-const bot = (update: Update) => handleUpdate(update, { groups, telegram, webAppUrl: 'https://app.test', owners: OWNERS });
+const bot = (update: Update) => handleUpdate(update, { groups, telegram, webAppUrl: 'https://app.test', newGroupStars, owners: OWNERS });
 const say = (id: number, text: string) =>
   bot({ message: { message_id: 1, chat: { id, type: 'private' }, from: { id, first_name: `Имя${id}` }, text } });
 const press = (id: number, data: string) =>
@@ -337,13 +337,13 @@ describe('groups of up to five', () => {
   it('gives the invitation in the chat with the bot, with a warning', async () => {
     const buttons = () => sent.at(-1)!.body.reply_markup.inline_keyboard.flat().map((b: Row) => b.callback_data ?? b.url ?? 'app');
     await say(10, 'привет');
-    expect(buttons()).toEqual(['app']); // no list yet
+    expect(buttons()).toEqual(['app', 'new']); // no list yet
     await press(10, 'invite');
-    expect(sent.at(-1)).toMatchObject({ method: 'answerCallbackQuery', body: { text: expect.stringContaining('создайте список') } });
+    expect(sent.at(-1)).toMatchObject({ method: 'answerCallbackQuery', body: { text: expect.stringContaining('создайте группу') } });
 
     await makeCouple(10, 11);
     await say(11, 'привет');
-    expect(buttons()).toEqual(['app', 'invite']);
+    expect(buttons()).toEqual(['app', 'invite', 'new']);
     await press(11, 'invite');
     const { invite } = await api(11, 'access');
     expect(sent.at(-1)!.body).toMatchObject({ chat_id: 11, text: expect.stringContaining(invite) });
@@ -352,7 +352,7 @@ describe('groups of up to five', () => {
 
     for (const id of [12, 13, 14]) await join(10, id);
     await say(10, 'привет');
-    expect(buttons()).toEqual(['app']);
+    expect(buttons()).toEqual(['app', 'new']);
     await press(10, 'invite'); // an old button
     expect(sent.at(-1)).toMatchObject({ method: 'answerCallbackQuery', body: { text: expect.stringContaining('уже 5') } });
   });
@@ -445,6 +445,39 @@ describe('several groups', () => {
     expect(await api(10, 'access')).toMatchObject({ status: 'ready', plus: false, limits: { games: 200, covers: 100 } });
     // Groups one was invited to do not count.
     expect(await api(12, 'requestAccess', { another: true })).toMatchObject({ status: 'invite' });
+  });
+
+  it('creates a group in the chat with the bot', async () => {
+    await press(10, 'new');
+    const choices = sent.at(-1)!.body.reply_markup.inline_keyboard.flat();
+    expect(choices.map((b: Row) => b.text)).toEqual(['Игры, Кино', 'Игры', 'Кино']);
+    expect(await api(10, 'access')).toEqual({ status: 'none' }); // only asked so far
+
+    await press(10, choices[2].callback_data);
+    const access = await api(10, 'access');
+    expect(access).toMatchObject({ status: 'invite', groupId: 2 });
+    expect(groups.groups.at(-1)!.sections).toEqual(['cinema']);
+    // The message with the choice turns into the invitation.
+    const { method, body } = sent.at(-1)!;
+    expect(method).toBe('editMessageText');
+    expect(body.text).toContain(access.link);
+    expect(body.text).toContain('станут участниками вашей группы');
+    expect(body.reply_markup.inline_keyboard[1][0].web_app.url).toBe('https://app.test?group=2');
+
+    for (let own = 2; own <= MAX_FREE_GROUPS; own++) await press(10, 'new:games');
+    expect((await api(10, 'access')).groups).toHaveLength(MAX_FREE_GROUPS);
+    for (const data of ['new', 'new:games']) {
+      await press(10, data);
+      expect(sent.at(-1)).toMatchObject({ method: 'answerCallbackQuery', body: { text: expect.stringContaining('не больше 3') } });
+    }
+    expect(groups.groups).toHaveLength(1 + MAX_FREE_GROUPS);
+
+    // With a price, only the first own group is free here too.
+    newGroupStars = 250;
+    await press(20, 'new:games');
+    await press(20, 'new:games');
+    expect(sent.at(-1)!.body.text).toContain('250');
+    expect((await api(20, 'access')).groups).toHaveLength(1);
   });
 
   it('sells one more own group and creates it once, with raised limits', async () => {
@@ -615,7 +648,7 @@ describe('limits, leaving, support', () => {
     db.games = Array.from({ length: games }, (_, i) => ({ id: i + 1000, group_id: 2, cover_file_id: i < covers ? `${i}.jpg` : null }));
   };
   const cover = '0b6f2b5e-6f0a-4c38-9a55-2f1d2f1c0a11.jpg';
-  const tooMany = { code: 'VALIDATION', message: expect.stringContaining('О приложении') };
+  const tooMany = { code: 'VALIDATION', message: expect.stringContaining('Настройки') };
 
   it('200 records for free, 1000 after 250 stars from the two of them', async () => {
     fill(199, 0);

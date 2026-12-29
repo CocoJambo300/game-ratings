@@ -15,7 +15,7 @@ export type Route =
   | { name: 'stats'; section: Section }
   | { name: 'pick'; section: Section }
   | { name: 'year'; year: number }
-  | { name: 'about' }
+  | { name: 'settings' }
   | { name: 'admin' }
   | { name: 'game'; id: number }
   /** `section` decides what a new item is; an existing one keeps its own. */
@@ -29,7 +29,7 @@ interface Entry {
 
 interface RouterValue {
   route: Route;
-  /** 0 for a root screen (list / stats). */
+  /** 0 for a root screen (list / stats / settings). */
   depth: number;
   push(route: Route): void;
   back(): void;

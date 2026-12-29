@@ -2,13 +2,13 @@ import { RouterProvider, useRouter } from './app/router';
 import { StoreProvider, useSections, useStore } from './app/store';
 import { ErrorView, Spinner } from './components/common';
 import type { DataProvider } from './data/DataProvider';
-import { About } from './screens/About';
 import { Admin } from './screens/Admin';
 import { GameDetails } from './screens/GameDetails';
 import { GameForm } from './screens/GameForm';
 import { GamesList } from './screens/GamesList';
 import { NoAccess } from './screens/NoAccess';
 import { Pick } from './screens/Pick';
+import { Settings } from './screens/Settings';
 import { Stats } from './screens/Stats';
 import { Welcome } from './screens/Welcome';
 import { YearReview } from './screens/YearReview';
@@ -26,8 +26,8 @@ function CurrentScreen() {
       return <Pick section={route.section} />;
     case 'year':
       return <YearReview year={route.year} />;
-    case 'about':
-      return <About />;
+    case 'settings':
+      return <Settings />;
     case 'admin':
       return <Admin />;
     case 'game':
