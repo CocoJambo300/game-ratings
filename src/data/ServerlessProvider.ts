@@ -50,7 +50,15 @@ function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> 
 export class ServerlessProvider implements DataProvider {
   async getAccess(): Promise<Access> {
     const { me, partner } = await call<{ me: Member; partner: Member }>('me');
-    return { status: 'ready', session: { me, others: [partner] }, invite: null, canLeave: false, removable: [], plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'], admin: false };
+    return { status: 'ready', groupId: 0, groups: [], newGroupStars: 0, session: { me, others: [partner] }, invite: null, canLeave: false, removable: [], plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'], admin: false };
+  }
+
+  openGroup(): Promise<Access> {
+    return this.getAccess();
+  }
+
+  createGroupLink(): Promise<string> {
+    return Promise.reject(new DataError('Новые группы не поддерживаются этим сервером', 'UNSUPPORTED'));
   }
 
   requestAccess(): Promise<Access> {

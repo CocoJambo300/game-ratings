@@ -2,6 +2,7 @@ import { Fragment, useMemo } from 'react';
 import { useRouter } from '../app/router';
 import { useSections, useSession, useStore } from '../app/store';
 import { AddMember } from '../components/AddMember';
+import { GroupSwitcher } from '../components/GroupSwitcher';
 import { EmptyState, Section } from '../components/common';
 import { Screen } from '../components/Screen';
 import { Segmented } from '../components/Segmented';
@@ -56,6 +57,7 @@ export function Stats({ section: asked }: { section: SectionKey }) {
 
   return (
     <Screen title={<RootTabs current="stats" />}>
+      {access && <GroupSwitcher groups={access.groups} current={access.groupId} />}
       {SHOW_YEAR_REVIEW && lastYear !== undefined && (
         <button
           type="button"

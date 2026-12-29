@@ -25,6 +25,8 @@ export function createTelegram(botToken: string): Telegram {
   };
 }
 
-export function openAppMarkup(webAppUrl: string) {
-  return { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: webAppUrl } }]] };
+/** With `groupId` the app opens that group, otherwise the one opened last. */
+export function openAppMarkup(webAppUrl: string, groupId?: number) {
+  const url = groupId === undefined ? webAppUrl : `${webAppUrl}?group=${groupId}`;
+  return { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url } }]] };
 }

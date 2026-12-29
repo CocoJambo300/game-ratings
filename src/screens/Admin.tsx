@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from '../app/router';
 import { useStore } from '../app/store';
-import { ErrorView, Section, Spinner } from '../components/common';
+import { ErrorView, Spinner } from '../components/common';
 import { Screen } from '../components/Screen';
 import { errorMessage } from '../data/errors';
 import { summarize, type GroupStats } from '../domain/admin';
-import { formatDate } from '../domain/format';
+import { formatDate, plural } from '../domain/format';
+
+const RECORDS: [string, string, string] = ['карточка', 'карточки', 'карточек'];
+/** Uploaded ones only. */
+const COVERS: [string, string, string] = ['обложка', 'обложки', 'обложек'];
+
+function Fact({ value, label }: { value: number; label: string }) {
+  return (
+    <div>
+      <dd>{value}</dd>
+      <dt>{label}</dt>
+    </div>
+  );
+}
 
 /** For the owner of the app only (the server checks it): how many groups there are and how much they use. */
 export function Admin() {
@@ -37,10 +50,10 @@ export function Admin() {
 
   const total = summarize(groups);
   const tiles: [number, string][] = [
-    [total.groups, 'групп'],
-    [total.waiting, 'ждут участников'],
-    [total.records, 'карточек'],
-    [total.covers, 'загруженных обложек'],
+    [total.groups, plural(total.groups, ['группа', 'группы', 'групп'])],
+    [total.waiting, plural(total.waiting, ['ждёт участников', 'ждут участников', 'ждут участников'])],
+    [total.records, plural(total.records, RECORDS)],
+    [total.covers, plural(total.covers, COVERS)],
   ];
   return (
     <Screen title="Админ-панель" onBack={back}>
@@ -52,33 +65,25 @@ export function Admin() {
           </div>
         ))}
       </div>
-      <Section title="Все списки">
-        <ul className="rank-list">
-          {groups.map((g) => (
-            <li key={g.id} className="admin-group">
-              <div className="admin-group-head">
-                <span>{g.members.join(', ') || 'Без участников'}</span>
-                <span>{g.games + g.cinema}</span>
-              </div>
-              <div className="hint">
-                {[
-                  `игры: ${g.games}`,
-                  `кино: ${g.cinema}`,
-                  `обложки: ${g.covers}`,
-                  g.stars > 0 ? `⭐ ${g.stars}` : '',
-                  g.members.length < 2 ? 'ждёт участников' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </div>
-              <div className="hint">
-                {g.home ? 'ваш список' : `с ${formatDate(g.createdAt)}`}
-                {g.lastActivity && ` · последняя правка ${formatDate(g.lastActivity)}`}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <h2 className="section-title">Все группы</h2>
+      <ul className="admin-groups">
+        {groups.map((g) => (
+          <li key={g.id} className="admin-group">
+            <div className="admin-group-name">{g.members.join(', ') || 'Без участников'}</div>
+            <div className="hint">
+              {g.home ? 'Ваша группа' : `Создана ${formatDate(g.createdAt)}`}
+              {g.members.length < 2 && ' · ждёт участников'}
+            </div>
+            <dl className="admin-facts">
+              <Fact value={g.games} label={plural(g.games, ['игра', 'игры', 'игр'])} />
+              <Fact value={g.cinema} label="кино" />
+              <Fact value={g.covers} label={plural(g.covers, COVERS)} />
+              <Fact value={g.stars} label={plural(g.stars, ['звезда', 'звезды', 'звёзд'])} />
+            </dl>
+            {g.lastActivity && <div className="hint">Последняя правка: {formatDate(g.lastActivity)}</div>}
+          </li>
+        ))}
+      </ul>
     </Screen>
   );
 }

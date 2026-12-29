@@ -9,12 +9,32 @@ export interface Limits {
 
 /** How far the current person has got to a shared list. Same shape as in supabase/functions/api/access.ts. */
 export type Access =
-  | { status: 'none' | 'rejected' }
+  | { status: 'none' }
+  | ({ status: 'rejected' } & GroupAccess)
   /** The list is created, but nobody else has joined yet. */
-  | { status: 'invite'; link: string }
+  | ({ status: 'invite'; link: string } & GroupAccess)
   | ReadyAccess;
 
-export interface ReadyAccess {
+export interface GroupInfo {
+  id: number;
+  /** Names of the other members. */
+  others: string[];
+}
+
+interface GroupAccess {
+  /** The open group. */
+  groupId: number;
+  /** All groups of the person. */
+  groups: GroupInfo[];
+  /** Price of starting one more group; 0 when it is free. */
+  newGroupStars: number;
+}
+
+export function groupLabel(group: GroupInfo): string {
+  return group.others.join(', ') || 'Пока только вы';
+}
+
+export interface ReadyAccess extends GroupAccess {
   status: 'ready';
   session: Session;
   /** Link for new members; null when the group is full. */

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
 import { Cover } from '../components/Cover';
+import { GroupSwitcher } from '../components/GroupSwitcher';
 import { EmptyState } from '../components/common';
 import { Screen } from '../components/Screen';
 import { ScoreBadge } from '../components/Score';
@@ -65,7 +66,7 @@ function GameCard({ game, session, onOpen }: { game: Game; session: Session; onO
 }
 
 export function GamesList({ section }: { section: Section }) {
-  const { games: allGames, sort: savedSort, setSort, filters: allFilters, setFilters: setSectionFilters } = useStore();
+  const { access, games: allGames, sort: savedSort, setSort, filters: allFilters, setFilters: setSectionFilters } = useStore();
   const text = SECTION_TEXT[section];
   const games = useMemo(() => itemsOf(allGames, section), [allGames, section]);
   const filters = allFilters[section];
@@ -100,6 +101,7 @@ export function GamesList({ section }: { section: Section }) {
         },
       }}
     >
+      {access && <GroupSwitcher groups={access.groups} current={access.groupId} />}
       {plannedCount > 0 && (
         <button
           type="button"

@@ -21,6 +21,8 @@ export interface SupabaseProviderOptions {
   initData: string;
   /** Optional public (anon/publishable) key, sent if the gateway wants one. */
   anonKey?: string;
+  /** The group to start with (from the button under a bot's message). */
+  groupId?: number;
 }
 
 /**
@@ -28,7 +30,19 @@ export interface SupabaseProviderOptions {
  * in front of Postgres and Storage. The UI does not know the difference.
  */
 export class SupabaseProvider implements DataProvider {
-  constructor(private readonly options: SupabaseProviderOptions) {}
+  /** The open group; until the server has answered, the one opened last is meant. */
+  private groupId: number | undefined;
+
+  constructor(private readonly options: SupabaseProviderOptions) {
+    this.groupId = options.groupId;
+  }
+
+  /** Calls that answer with the open group. */
+  private async access(action: string, input?: Record<string, unknown>): Promise<Access> {
+    const access = await this.call<Access>(action, input);
+    this.groupId = access.status === 'none' ? undefined : access.groupId;
+    return access;
+  }
 
   private async call<T>(action: string, input: Record<string, unknown> = {}): Promise<T> {
     const headers: Record<string, string> = {
@@ -47,7 +61,7 @@ export class SupabaseProvider implements DataProvider {
       res = await fetch(this.options.apiUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ action, input }),
+        body: JSON.stringify({ action, input: { ...input, group: this.groupId } }),
         signal: controller.signal,
       });
     } catch (e) {
@@ -73,23 +87,31 @@ export class SupabaseProvider implements DataProvider {
   }
 
   getAccess(): Promise<Access> {
-    return this.call<Access>('access');
+    return this.access('access');
   }
 
-  requestAccess(sections: Section[]): Promise<Access> {
-    return this.call<Access>('requestAccess', { sections });
+  openGroup(id: number): Promise<Access> {
+    return this.access('openGroup', { id });
+  }
+
+  async createGroupLink(sections: Section[]): Promise<string> {
+    return (await this.call<{ url: string }>('newGroupLink', { sections })).url;
+  }
+
+  requestAccess(sections: Section[], another = false): Promise<Access> {
+    return this.access('requestAccess', { sections, another });
   }
 
   setSections(sections: Section[]): Promise<Access> {
-    return this.call<Access>('setSections', { sections });
+    return this.access('setSections', { sections });
   }
 
   leaveGroup(): Promise<Access> {
-    return this.call<Access>('leaveGroup');
+    return this.access('leaveGroup');
   }
 
   removeMember(userId: UserId): Promise<Access> {
-    return this.call<Access>('removeMember', { userId });
+    return this.access('removeMember', { userId });
   }
 
   getAdminStats(): Promise<GroupStats[]> {

@@ -44,6 +44,8 @@ export interface MockOptions {
   meId?: UserId;
   /** How many people are in the group: 2 to 5. */
   members?: number;
+  /** Adds a second group where the user is still alone. */
+  secondGroup?: boolean;
   /** Simulate a user who is not on the allow-list. */
   denied?: boolean;
   /** Which step of getting access to show. */
@@ -98,6 +100,8 @@ export class MockProvider implements DataProvider {
   private readonly denied: boolean;
   private readonly latency: number;
   private members: Member[];
+  private groupId = 1;
+  private secondGroup: boolean;
   private access: Access['status'];
   private sections: Section[] = ['games', 'cinema'];
 
@@ -105,6 +109,7 @@ export class MockProvider implements DataProvider {
     this.meId = options.meId === 2 ? 2 : 1;
     this.denied = options.denied ?? false;
     this.members = MOCK_MEMBERS.slice(0, Math.min(MAX_MEMBERS, Math.max(2, options.members ?? 2)));
+    this.secondGroup = options.secondGroup ?? false;
     this.latency = options.latency ?? 250;
     this.access = options.access ?? 'ready';
   }
@@ -179,12 +184,14 @@ export class MockProvider implements DataProvider {
 
   async getAccess(): Promise<Access> {
     const invite = `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}`;
+    const others = this.members.filter((m) => m.id !== this.meId).map((m) => m.name);
+    const groups = [{ id: 1, others }, ...(this.secondGroup ? [{ id: 2, others: [] }] : [])];
+    const common = { groupId: this.groupId, groups, newGroupStars: 0 };
     if (this.access === 'ready')
-      return { status: 'ready', session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, removable: this.meId === 1 ? this.members.slice(1).map((m) => m.id) : [], plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
+      return { status: 'ready', ...common, session: await this.session(), invite: this.members.length < MAX_MEMBERS ? invite : null, canLeave: true, removable: this.meId === 1 ? this.members.slice(1).map((m) => m.id) : [], plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
     await this.tick();
-    if (this.access === 'invite')
-      return { status: 'invite', link: invite };
-    return { status: this.access };
+    if (this.access === 'invite') return { status: 'invite', link: invite, ...common };
+    return this.access === 'none' ? { status: 'none' } : { status: this.access, ...common };
   }
 
   setSections(sections: Section[]): Promise<Access> {
@@ -192,13 +199,31 @@ export class MockProvider implements DataProvider {
     return this.getAccess();
   }
 
-  requestAccess(sections: Section[]): Promise<Access> {
+  requestAccess(sections: Section[], another = false): Promise<Access> {
+    if (another) {
+      this.secondGroup = true;
+      return this.openGroup(2);
+    }
     this.sections = sections;
     this.access = 'invite';
     return this.getAccess();
   }
 
+  openGroup(id: number): Promise<Access> {
+    this.groupId = id;
+    this.access = id === 2 ? 'invite' : 'ready';
+    return this.getAccess();
+  }
+
+  createGroupLink(): Promise<string> {
+    return this.createSupportLink();
+  }
+
   leaveGroup(): Promise<Access> {
+    if (this.groupId === 2) {
+      this.secondGroup = false;
+      return this.openGroup(1);
+    }
     this.access = 'none';
     return this.getAccess();
   }

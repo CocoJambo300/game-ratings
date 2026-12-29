@@ -10,7 +10,7 @@
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
 
 import { createDb } from '../_shared/db.ts';
-import { createGroups, limitsOf } from '../_shared/groups.ts';
+import { createGroups, limitsOf, NEW_GROUP_STARS } from '../_shared/groups.ts';
 import { createTelegram, openAppMarkup } from '../_shared/telegram.ts';
 import { dispatch } from './access.ts';
 import { ApiError } from './errors.ts';
@@ -86,12 +86,13 @@ Deno.serve(async (req) => {
       repoFor: (group) => createSupabaseRepo(db, group, limitsOf(group)),
       owners: parseAllowedUsers(Deno.env.get('ALLOWED_USERS')),
       telegram,
-      notify: (chatId, text) =>
+      newGroupStars: NEW_GROUP_STARS,
+      notify: (chatId, text, groupId) =>
         EdgeRuntime.waitUntil(
           telegram('sendMessage', {
             chat_id: chatId,
             text,
-            ...(webAppUrl && { reply_markup: openAppMarkup(webAppUrl) }),
+            ...(webAppUrl && { reply_markup: openAppMarkup(webAppUrl, groupId) }),
           }),
         ),
       removeCovers: (groupId) => removeGroupCovers(db, groupId),

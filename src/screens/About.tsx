@@ -3,6 +3,7 @@ import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
 import { AddMember } from '../components/AddMember';
 import { FieldError, Section } from '../components/common';
+import { NewGroup } from '../components/NewGroup';
 import { Privacy } from '../components/Privacy';
 import { SectionPicker } from '../components/SectionPicker';
 import { Screen } from '../components/Screen';
@@ -145,6 +146,7 @@ export function About() {
           </div>
         </Section>
       )}
+      {access && <NewGroup access={access} />}
       <Section title="Поддержать автора">
         <p className="hint about-text">
           {access?.plus

@@ -45,7 +45,12 @@ function Gate() {
     case 'denied':
       return <NoAccess />;
     case 'waiting':
-      return <Welcome key={load.access.status} access={load.access} />;
+      return (
+        <Welcome
+          key={load.access.status === 'none' ? 'none' : `${load.access.status}:${load.access.groupId}`}
+          access={load.access}
+        />
+      );
     case 'error': {
       // Handy for finding out what went wrong for a particular person.
       const userId = tg?.initDataUnsafe.user?.id;

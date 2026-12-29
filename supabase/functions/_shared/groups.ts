@@ -1,5 +1,6 @@
 // Who belongs to which group. A group is up to MAX_MEMBERS people with
-// their own list; anyone can start one and invite others.
+// their own list; anyone can start one and invite others. A person can be in
+// several groups: joining is free, starting a second own group can be paid.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Member } from '../api/members.ts';
@@ -25,7 +26,7 @@ export function sectionsText(sections: string[]): string {
   return sections.map((s) => SECTION_LABELS[s] ?? s).join(', ');
 }
 
-export type JoinResult = 'ok' | 'invalid' | 'already' | 'busy';
+export type JoinResult = 'ok' | 'invalid' | 'already';
 
 export interface Group {
   id: number;
@@ -37,6 +38,8 @@ export interface Group {
   members: Member[];
   /** Who has been in the group longest: may remove others. Same rule as in the SQL function remove_member. */
   creatorId: number;
+  /** Who started the group; stays the same after they leave. */
+  createdBy: number;
   /** Total support of the group in Telegram Stars. */
   stars: number;
   sections: string[];
@@ -48,6 +51,10 @@ export interface Limits {
   covers: number;
 }
 
+/** Price of every own group after the first one. 0 — free for now, while the feature is being tried out; the plan is 250. */
+export const NEW_GROUP_STARS = 0;
+/** While they are free, a person can be in this many groups they have started. */
+export const MAX_FREE_GROUPS = 3;
 /** This much support in total raises the limits for good. */
 export const PLUS_STARS = 250;
 export const FREE_LIMITS: Limits = { games: 200, covers: 100 };
@@ -75,21 +82,26 @@ export interface GroupStats {
 }
 
 export interface Groups {
-  find(userId: number): Promise<Group | null>;
+  /** All groups of a person, the one opened last goes first. */
+  list(userId: number): Promise<Group[]>;
+  /** Makes the group the first one in `list`. */
+  open(userId: number, groupId: number): Promise<void>;
   /** Adds the two ALLOWED_USERS to the home group (safe to repeat). */
   ensureHome(members: [Member, Member]): Promise<void>;
-  /** Id of the new group, or null if the person already has one. */
-  create(user: Member, sections: string[]): Promise<number | null>;
+  /** Id of the new free group, or null if the person already has `max` own ones. */
+  create(user: Member, sections: string[], max: number): Promise<number | null>;
   setSections(groupId: number, sections: string[]): Promise<void>;
-  rename(userId: number, name: string): Promise<void>;
+  /** Creates a group that has been paid for; null if this payment has already been counted. */
+  createPaid(chargeId: string, user: Member, stars: number, sections: string[]): Promise<number | null>;
+  rename(userId: number, groupId: number, name: string): Promise<void>;
   stats(): Promise<GroupStats[]>;
   findByInvite(code: string): Promise<Group | null>;
   join(code: string, user: Member): Promise<JoinResult>;
-  leave(userId: number): Promise<{ groupId: number; deleted: boolean } | null>;
+  leave(userId: number, groupId: number): Promise<{ groupId: number; deleted: boolean } | null>;
   /** Removes a member on behalf of the creator; false when it is not allowed. */
-  remove(creatorId: number, userId: number): Promise<boolean>;
+  remove(creatorId: number, userId: number, groupId: number): Promise<boolean>;
   /** Returns false if this payment has already been counted. */
-  recordPayment(chargeId: string, userId: number, stars: number): Promise<boolean>;
+  recordPayment(chargeId: string, userId: number, stars: number, groupId?: number): Promise<boolean>;
   /** Cheap query for the keep-alive ping. */
   ping(): Promise<void>;
 }
@@ -113,13 +125,14 @@ export function displayName(user: { first_name?: string; username?: string }): s
   return [...(user.first_name ?? '').trim()].slice(0, 32).join('') || 'Без имени';
 }
 
-const COLUMNS = 'id, status, home, invite_code, sections, members (user_id, name, slot, joined_at), payments (stars)';
+const COLUMNS = 'id, status, home, invite_code, created_by, sections, members (user_id, name, slot, joined_at), payments (stars)';
 
 interface Row {
   id: number;
   status: GroupStatus;
   home: boolean;
   invite_code: string | null;
+  created_by: number | null;
   sections: string[];
   members: { user_id: number; name: string; slot: number; joined_at: string }[];
   payments: { stars: number }[];
@@ -132,13 +145,15 @@ interface StatsRow extends Omit<GroupStats, 'createdAt' | 'lastActivity'> {
 
 function toGroup(row: Row): Group {
   const members = [...row.members].sort((a, b) => a.slot - b.slot);
+  const creatorId = members.reduce((a, b) => (b.joined_at < a.joined_at ? b : a)).user_id;
   return {
     id: row.id,
     status: row.status,
     home: row.home,
     inviteCode: row.invite_code,
     sections: row.sections,
-    creatorId: members.reduce((a, b) => (b.joined_at < a.joined_at ? b : a)).user_id,
+    creatorId,
+    createdBy: row.created_by ?? creatorId,
     members: members.map((m) => ({ id: m.user_id, name: m.name })),
     stars: row.payments.reduce((sum, p) => sum + p.stars, 0),
   };
@@ -148,31 +163,39 @@ export function createGroups(db: SupabaseClient): Groups {
   const check = (what: string, error: { message: string } | null) => {
     if (error) throw new Error(`${what}: ${error.message}`);
   };
-  const one = async (column: 'id' | 'invite_code', value: number | string) => {
-    const { data, error } = await db.from('groups').select(COLUMNS).eq(column, value).maybeSingle();
-    check('group', error);
-    return data ? toGroup(data as unknown as Row) : null;
-  };
 
   return {
-    async find(userId) {
-      const { data, error } = await db.from('members').select('group_id').eq('user_id', userId).maybeSingle();
-      check('member', error);
-      return data ? one('id', (data as { group_id: number }).group_id) : null;
+    async list(userId) {
+      const mine = await db.from('members').select('group_id').eq('user_id', userId).order('opened_at', { ascending: false });
+      check('memberships', mine.error);
+      const ids = (mine.data as { group_id: number }[]).map((m) => m.group_id);
+      if (ids.length === 0) return [];
+      const { data, error } = await db.from('groups').select(COLUMNS).in('id', ids);
+      check('groups', error);
+      return (data as unknown as Row[]).map(toGroup).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    },
+    async open(userId, groupId) {
+      const { error } = await db
+        .from('members')
+        .update({ opened_at: new Date().toISOString() })
+        .eq('user_id', userId)
+        .eq('group_id', groupId);
+      check('open', error);
     },
     async ensureHome(members) {
       const { data, error } = await db.from('groups').select('id').eq('home', true).single();
       check('home', error);
       const group_id = (data as { id: number }).id;
       const rows = members.map((m, i) => ({ user_id: m.id, group_id, slot: i + 1, name: m.name }));
-      const res = await db.from('members').upsert(rows, { onConflict: 'user_id', ignoreDuplicates: true });
+      const res = await db.from('members').upsert(rows, { onConflict: 'user_id,group_id', ignoreDuplicates: true });
       check('ensureHome', res.error);
     },
-    async create(user, sections) {
+    async create(user, sections, max) {
       const { data, error } = await db.rpc('request_group', {
         p_user: user.id,
         p_name: user.name,
         p_sections: sections,
+        p_max: max,
       });
       check('request_group', error);
       return data as number | null;
@@ -181,8 +204,19 @@ export function createGroups(db: SupabaseClient): Groups {
       const { error } = await db.from('groups').update({ sections }).eq('id', groupId);
       check('setSections', error);
     },
-    async rename(userId, name) {
-      const { error } = await db.from('members').update({ name }).eq('user_id', userId);
+    async createPaid(chargeId, user, stars, sections) {
+      const { data, error } = await db.rpc('create_paid_group', {
+        p_charge: chargeId,
+        p_user: user.id,
+        p_name: user.name,
+        p_stars: stars,
+        p_sections: sections,
+      });
+      check('create_paid_group', error);
+      return data as number | null;
+    },
+    async rename(userId, groupId, name) {
+      const { error } = await db.from('members').update({ name }).eq('user_id', userId).eq('group_id', groupId);
       check('rename', error);
     },
     async stats() {
@@ -201,7 +235,9 @@ export function createGroups(db: SupabaseClient): Groups {
       }));
     },
     async findByInvite(code) {
-      const group = await one('invite_code', code);
+      const { data, error } = await db.from('groups').select(COLUMNS).eq('invite_code', code).maybeSingle();
+      check('group', error);
+      const group = data && toGroup(data as unknown as Row);
       return group?.status === 'approved' ? group : null;
     },
     async join(code, user) {
@@ -209,19 +245,24 @@ export function createGroups(db: SupabaseClient): Groups {
       check('join_group', error);
       return data as JoinResult;
     },
-    async leave(userId) {
-      const { data, error } = await db.rpc('leave_group', { p_user: userId });
+    async leave(userId, groupId) {
+      const { data, error } = await db.rpc('leave_group', { p_user: userId, p_group: groupId });
       check('leave_group', error);
       const res = data as { group_id: number; deleted: boolean } | null;
       return res && { groupId: res.group_id, deleted: res.deleted };
     },
-    async remove(creatorId, userId) {
-      const { data, error } = await db.rpc('remove_member', { p_creator: creatorId, p_user: userId });
+    async remove(creatorId, userId, groupId) {
+      const { data, error } = await db.rpc('remove_member', { p_creator: creatorId, p_user: userId, p_group: groupId });
       check('remove_member', error);
-      return data !== null;
+      return data as boolean;
     },
-    async recordPayment(chargeId, userId, stars) {
-      const { data, error } = await db.rpc('record_payment', { p_charge: chargeId, p_user: userId, p_stars: stars });
+    async recordPayment(chargeId, userId, stars, groupId) {
+      const { data, error } = await db.rpc('record_payment', {
+        p_charge: chargeId,
+        p_user: userId,
+        p_stars: stars,
+        p_group: groupId ?? null,
+      });
       check('record_payment', error);
       return data as boolean;
     },

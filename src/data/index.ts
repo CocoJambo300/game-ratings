@@ -15,15 +15,18 @@ export type { DataProvider } from './DataProvider';
  *    ?as=2 — act as the second member, ?denied=1 — "no access" screen,
  *    ?access=none|rejected|invite — steps before the list opens,
  *    ?members=5 — size of the group (reset the data after changing it),
+ *    ?groups=2 — a second group to switch to,
  *    ?reset=1 — restore the demo data.
  */
 export function createProvider(): DataProvider {
+  const params = new URLSearchParams(window.location.search);
   const apiUrl = import.meta.env.VITE_API_URL as string | undefined;
 
   if (inTelegram && tg) {
     if (apiUrl) {
       return new SupabaseProvider({
         apiUrl,
+        groupId: Number(params.get('group')) || undefined,
         initData: tg.initData,
         anonKey: (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) || undefined,
       });
@@ -31,11 +34,11 @@ export function createProvider(): DataProvider {
     return new ServerlessProvider();
   }
 
-  const params = new URLSearchParams(window.location.search);
   if (params.get('reset') === '1') MockProvider.reset();
   return new MockProvider({
     meId: params.get('as') === '2' ? 2 : 1,
     members: Number(params.get('members')) || undefined,
+    secondGroup: params.get('groups') === '2',
     denied: params.get('denied') === '1',
     access: (['none', 'rejected', 'invite'] as Access['status'][]).find((s) => s === params.get('access')),
   });

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -30,7 +31,10 @@ interface StoreValue {
   access: ReadyAccess | null;
   /** Asks the server again for the limits, the members and the invitation. */
   refreshAccess(): Promise<ReadyAccess | null>;
-  requestAccess(sections: Section[]): Promise<void>;
+  requestAccess(sections: Section[], another?: boolean): Promise<void>;
+  /** Invoice for one more own group. */
+  createGroupLink(sections: Section[]): Promise<string>;
+  openGroup(id: number): Promise<void>;
   setSections(sections: Section[]): Promise<void>;
   leaveGroup(): Promise<void>;
   removeMember(userId: UserId): Promise<void>;
@@ -56,6 +60,8 @@ const StoreContext = createContext<StoreValue | null>(null);
 
 const SORT_KEY = 'game-ratings:sort';
 
+const NO_FILTERS: Record<Section, ListFilters> = { games: EMPTY_FILTERS, cinema: EMPTY_FILTERS };
+
 /** The list screen ignores a value that is not among its options (e.g. the member has left). */
 function readSort(): SortKey {
   return (localStorage.getItem(SORT_KEY) as SortKey | null) ?? 'finished';
@@ -67,10 +73,9 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
   const session = access?.session ?? null;
   const [games, setGames] = useState<Game[]>([]);
   const [sort, setSortState] = useState<SortKey>(readSort);
-  const [filters, setAllFilters] = useState<Record<Section, ListFilters>>({
-    games: EMPTY_FILTERS,
-    cinema: EMPTY_FILTERS,
-  });
+  const [filters, setAllFilters] = useState(NO_FILTERS);
+  const openedGroup = useRef<number | null>(null);
+  openedGroup.current = access?.groupId ?? null;
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -86,7 +91,9 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
           if (!cancelled) setLoad({ status: 'waiting', access });
           return;
         }
-        const loaded = await list;
+        // The list was refused if the person has been removed from the group they had open:
+        // by now the provider knows the group the server has chosen instead.
+        const loaded = await list.catch(() => provider.listGames());
         if (cancelled) return;
         setAccess(access);
         setGames(loaded);
@@ -127,18 +134,21 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
 
   const getAdminStats = useCallback(() => provider.getAdminStats(), [provider]);
 
-  const refreshAccess = useCallback(async () => {
-    const fresh = await provider.getAccess();
-    if (fresh.status !== 'ready') return null;
-    setAccess(fresh);
-    return fresh;
-  }, [provider]);
-
-  /** After creating a list or leaving one: either a new waiting step or a fresh load. */
+  /** After switching groups, creating or leaving one: either a waiting step or a fresh load. */
   const applyAccess = useCallback((access: Access) => {
+    setAllFilters(NO_FILTERS);
     if (access.status === 'ready') setAttempt((n) => n + 1);
     else setLoad({ status: 'waiting', access });
   }, []);
+
+  const refreshAccess = useCallback(async () => {
+    const fresh = await provider.getAccess();
+    const sameGroup = fresh.status !== 'none' && fresh.groupId === openedGroup.current;
+    if (!sameGroup) applyAccess(fresh); // removed from the group in the meantime
+    if (!sameGroup || fresh.status !== 'ready') return null;
+    setAccess(fresh);
+    return fresh;
+  }, [provider, applyAccess]);
 
   const value = useMemo<StoreValue>(
     () => ({
@@ -146,11 +156,13 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       session,
       access,
       refreshAccess,
-      requestAccess: (sections) => provider.requestAccess(sections).then(applyAccess),
+      requestAccess: (sections, another) => provider.requestAccess(sections, another).then(applyAccess),
       setSections: async (sections) => {
         const fresh = await provider.setSections(sections);
         if (fresh.status === 'ready') setAccess(fresh);
       },
+      createGroupLink: (sections) => provider.createGroupLink(sections),
+      openGroup: (id) => provider.openGroup(id).then(applyAccess),
       leaveGroup: () => provider.leaveGroup().then(applyAccess),
       removeMember: async (userId) => {
         const fresh = await provider.removeMember(userId);

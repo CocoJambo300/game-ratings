@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { useStore } from '../app/store';
 import { InviteButton } from '../components/AddMember';
+import { GroupSwitcher } from '../components/GroupSwitcher';
 import { FieldError } from '../components/common';
 import { Privacy } from '../components/Privacy';
 import { SectionPicker } from '../components/SectionPicker';
 import { errorMessage } from '../data/errors';
 import { MAX_MEMBERS, type Access } from '../domain/access';
 import { SECTIONS, type Section } from '../domain/sections';
-import { haptic } from '../telegram/webapp';
+import { alertDialog, confirmDialog, haptic } from '../telegram/webapp';
 
 type Waiting = Exclude<Access, { status: 'ready' }>;
 
 /** Everything a person sees before they have a shared list. */
 export function Welcome({ access }: { access: Waiting }) {
-  const { requestAccess, reload } = useStore();
+  const { requestAccess, leaveGroup, reload } = useStore();
   const [sections, setSections] = useState<Section[]>([...SECTIONS]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +32,19 @@ export function Welcome({ access }: { access: Waiting }) {
     }
   }
 
+  async function remove() {
+    haptic.warning();
+    if (!(await confirmDialog('Удалить эту группу вместе с её записями? Это нельзя отменить.'))) return;
+    setBusy(true);
+    try {
+      await leaveGroup();
+    } catch (e) {
+      haptic.error();
+      setBusy(false);
+      await alertDialog(errorMessage(e));
+    }
+  }
+
   const check = (
     <button type="button" className="btn btn-secondary btn-block" onClick={reload}>
       Проверить
@@ -39,6 +53,7 @@ export function Welcome({ access }: { access: Waiting }) {
 
   return (
     <div className="center-state full-height welcome">
+      {access.status !== 'none' && <GroupSwitcher groups={access.groups} current={access.groupId} />}
       {access.status === 'none' && (
         <>
           <div className="state-icon">🎮🎬</div>
@@ -76,6 +91,11 @@ export function Welcome({ access }: { access: Waiting }) {
             <code className="invite-link">{access.link}</code>
           </p>
           {check}
+          {access.groups.length > 1 && (
+            <button type="button" className="btn btn-destructive btn-block" disabled={busy} onClick={() => void remove()}>
+              Удалить группу
+            </button>
+          )}
         </>
       )}
     </div>

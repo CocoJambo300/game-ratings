@@ -13,11 +13,17 @@ import type { Game, GameInput, RatingInput, Reaction, UploadedCover, UserId } fr
  * stale, or the current user has no shared list yet, and with DataError for any other failure.
  */
 export interface DataProvider {
-  /** Whether the user has a shared list and with whom. Works for anyone. */
+  /** The open group and the list of all groups. Works for anyone. Other calls are about the same group. */
   getAccess(): Promise<Access>;
 
-  /** Starts a new list; the next step is to invite someone. */
-  requestAccess(sections: Section[]): Promise<Access>;
+  /** Switches to another group of the user. */
+  openGroup(id: number): Promise<Access>;
+
+  /** Invoice for one more own group; the bot creates it once it is paid. */
+  createGroupLink(sections: Section[]): Promise<string>;
+
+  /** Starts the first own list or, if it is free, `another` one; the next step is to invite someone. */
+  requestAccess(sections: Section[], another?: boolean): Promise<Access>;
 
   /** Changes the categories for the whole group; records of a hidden one are kept. */
   setSections(sections: Section[]): Promise<Access>;

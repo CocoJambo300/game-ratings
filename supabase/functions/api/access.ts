@@ -7,6 +7,7 @@ import {
   hasPlus,
   inviteLink,
   limitsOf,
+  MAX_FREE_GROUPS,
   PLUS_LIMITS,
   PLUS_STARS,
   parseSections,
@@ -27,9 +28,10 @@ export const SUPPORT_STARS = [50, 100, 250];
 
 /** Same shape as Access in src/domain/access.ts. */
 export type Access =
-  | { status: 'none' | 'rejected' }
-  | { status: 'invite'; link: string }
-  | {
+  | { status: 'none' }
+  | ({ status: 'rejected' } & Common)
+  | ({ status: 'invite'; link: string } & Common)
+  | ({
       status: 'ready';
       session: Session;
       /** Link for new members; null when the group is full. */
@@ -43,7 +45,16 @@ export type Access =
       sections: string[];
       /** May open the panel with statistics. */
       admin: boolean;
-    };
+    } & Common);
+
+interface Common {
+  /** The group everything else here is about. */
+  groupId: number;
+  /** All groups of the person with the names of the other members. */
+  groups: { id: number; others: string[] }[];
+  /** Price of starting one more group; 0 when it is free. */
+  newGroupStars: number;
+}
 
 export interface AccessDeps {
   groups: Groups;
@@ -52,7 +63,10 @@ export interface AccessDeps {
   /** ALLOWED_USERS: members of the home group; the first one sees the statistics. */
   owners: [Member, Member] | null;
   telegram: Telegram;
-  notify: Notify;
+  /** Price of the next own group (NEW_GROUP_STARS). */
+  newGroupStars: number;
+  /** `groupId` is the group that the button under the message opens. */
+  notify(chatId: number, text: string, groupId?: number): void;
   removeCovers(groupId: number): Promise<void>;
 }
 
@@ -61,29 +75,48 @@ function sessionOf(group: Group | null, userId: number): Session | null {
   return sessionFor(group.members, userId);
 }
 
-/** The two from ALLOWED_USERS: their names are set by hand and they cannot leave. */
-const isOwner = (owners: AccessDeps['owners'], userId: number) => owners?.some((m) => m.id === userId) ?? false;
+const FREE_NOW = 'Платить не нужно: новая группа сейчас бесплатная. Откройте приложение заново.';
 
-function accessOf(group: Group | null, userId: number, owners: AccessDeps['owners']): Access {
+const isOwner = (owners: AccessDeps['owners'], userId: number) => owners?.some((m) => m.id === userId) ?? false;
+/** The two from ALLOWED_USERS in their original group: their names there are set by hand and they cannot leave it. */
+const isHost = (group: Group, owners: AccessDeps['owners'], userId: number) => group.home && isOwner(owners, userId);
+
+const hasOwnGroup = (list: Group[], userId: number) => list.some((g) => g.createdBy === userId);
+
+function accessOf(
+  group: Group | null,
+  list: Group[],
+  userId: number,
+  { owners, newGroupStars }: Pick<AccessDeps, 'owners' | 'newGroupStars'>,
+): Access {
   if (!group) return { status: 'none' };
-  if (group.status !== 'approved') return { status: group.status };
+  const common: Common = {
+    groupId: group.id,
+    // A stable order, unlike that of `list`.
+    groups: [...list]
+      .sort((a, b) => a.id - b.id)
+      .map((g) => ({ id: g.id, others: g.members.filter((m) => m.id !== userId).map((m) => m.name) })),
+    newGroupStars: hasOwnGroup(list, userId) ? newGroupStars : 0,
+  };
+  if (group.status !== 'approved') return { status: group.status, ...common };
   const session = sessionOf(group, userId);
   if (session)
     return {
       status: 'ready',
+      ...common,
       // An app opened before groups of five still reads `partner`.
       session: { ...session, partner: session.others[0] } as Session,
       invite: group.inviteCode && inviteLink(group.inviteCode),
-      canLeave: !isOwner(owners, userId),
+      canLeave: !isHost(group, owners, userId),
       removable:
-        group.creatorId === userId ? session.others.map((m) => m.id).filter((id) => !isOwner(owners, id)) : [],
+        group.creatorId === userId ? session.others.map((m) => m.id).filter((id) => !isHost(group, owners, id)) : [],
       plus: hasPlus(group),
       stars: group.stars,
       limits: limitsOf(group),
       sections: group.sections,
       admin: owners?.[0].id === userId,
     };
-  return { status: 'invite', link: inviteLink(group.inviteCode ?? '') };
+  return { status: 'invite', link: inviteLink(group.inviteCode ?? ''), ...common };
 }
 
 export async function dispatch(
@@ -93,36 +126,74 @@ export async function dispatch(
   deps: AccessDeps,
 ): Promise<unknown> {
   const { groups, owners, telegram } = deps;
-  let group = await groups.find(user.id);
-  if (!group && owners && isOwner(owners, user.id)) {
+  let list = await groups.list(user.id);
+  if (owners && isOwner(owners, user.id) && !list.some((g) => g.home)) {
     await groups.ensureHome(owners);
-    group = await groups.find(user.id);
+    list = await groups.list(user.id);
   }
+  // The app names the group it shows, so nothing is ever written to another one
+  // when the person has switched groups elsewhere.
+  let group = (input.group === undefined ? list[0] : list.find((g) => g.id === input.group)) ?? null;
+
+  /** The state after a change; without an id, of the group opened last. */
+  const accessNow = async (groupId?: number) => {
+    const fresh = await groups.list(user.id);
+    return accessOf(fresh.find((g) => g.id === groupId) ?? fresh[0] ?? null, fresh, user.id, deps);
+  };
 
   switch (action) {
     case 'access': {
+      // The person is no longer in the group they had open: show another one.
+      group ??= list[0] ?? null;
       // Usernames change; the owners' names are set by hand.
       const me = group?.members.find((m) => m.id === user.id);
       const name = displayName(user);
-      if (group && !isOwner(owners, user.id) && me && me.name !== name) {
-        await groups.rename(user.id, name);
+      if (group && !isHost(group, owners, user.id) && me && me.name !== name) {
+        await groups.rename(user.id, group.id, name);
         me.name = name;
       }
-      return accessOf(group, user.id, owners);
+      return accessOf(group, list, user.id, deps);
+    }
+
+    case 'openGroup': {
+      const target = list.find((g) => g.id === input.id);
+      if (!target) throw new ApiError('VALIDATION', 'Вы больше не в этой группе');
+      await groups.open(user.id, target.id);
+      return accessOf(target, list, user.id, deps);
     }
 
     case 'adminStats':
       if (owners?.[0].id !== user.id) throw new ApiError('FORBIDDEN', 'Нет доступа');
       return groups.stats();
 
+    // A free own group: the first one or, if they cost nothing, `another` one.
     // Named so since the time when new lists had to be approved.
     case 'requestAccess': {
-      if (group) return accessOf(group, user.id, owners);
+      const another = input.another === true && deps.newGroupStars === 0;
+      if (hasOwnGroup(list, user.id) && !another) return accessNow(group?.id);
       // An app opened before the choice existed sends nothing: everything is on.
       const sections = input.sections === undefined ? ALL_SECTIONS : parseSections(input.sections);
       if (!sections) throw new ApiError('VALIDATION', 'Выберите, что будете вести');
-      await groups.create({ id: user.id, name: displayName(user) }, sections);
-      return accessOf(await groups.find(user.id), user.id, owners);
+      const id = await groups.create({ id: user.id, name: displayName(user) }, sections, another ? MAX_FREE_GROUPS : 1);
+      if (id === null && another)
+        throw new ApiError('VALIDATION', `Своих групп может быть не больше ${MAX_FREE_GROUPS}`);
+      return accessNow(id ?? undefined);
+    }
+
+    // The next own groups: the bot creates one when the payment arrives.
+    case 'newGroupLink': {
+      if (deps.newGroupStars === 0 || !hasOwnGroup(list, user.id)) throw new ApiError('VALIDATION', FREE_NOW);
+      const sections = parseSections(input.sections);
+      if (!sections) throw new ApiError('VALIDATION', 'Выберите, что будете вести');
+      const url = await telegram('createInvoiceLink', {
+        title: 'Ещё одна группа',
+        description: `Отдельный список со своими участниками, до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек.`,
+        payload: `group:${sections.join(',')}`,
+        currency: 'XTR',
+        prices: [{ label: 'Новая группа', amount: deps.newGroupStars }],
+      });
+      if (typeof url !== 'string') throw new ApiError('INTERNAL', 'Не удалось создать счёт. Попробуйте позже.');
+      return { url };
     }
 
     case 'setSections': {
@@ -130,11 +201,11 @@ export async function dispatch(
       const sections = parseSections(input.sections);
       if (!sections) throw new ApiError('VALIDATION', 'Оставьте хотя бы один раздел');
       await groups.setSections(group.id, sections);
-      return accessOf({ ...group, sections }, user.id, owners);
+      return accessOf({ ...group, sections }, list, user.id, deps);
     }
 
     case 'leaveGroup': {
-      const left = await groups.leave(user.id);
+      const left = group && (await groups.leave(user.id, group.id));
       if (!left) throw new ApiError('VALIDATION', 'Выйти из этого списка нельзя');
       if (left.deleted) {
         // The list is already gone: leftover files must not turn it into an error.
@@ -143,26 +214,26 @@ export async function dispatch(
         const name = group?.members.find((m) => m.id === user.id)?.name;
         for (const m of group?.members ?? [])
           if (m.id !== user.id)
-            deps.notify(m.id, `👋 ${name}: больше не в общем списке. Записи и ваши оценки остались.`);
+            deps.notify(m.id, `👋 ${name}: больше не в общем списке. Записи и ваши оценки остались.`, left.groupId);
       }
-      return { status: 'none' } satisfies Access;
+      return accessNow();
     }
 
     case 'removeMember': {
       if (group?.creatorId !== user.id)
         throw new ApiError('VALIDATION', 'Удалять участников может только создатель группы');
       const removed = group.members.find((m) => m.id === input.userId);
-      if (!removed || !(await groups.remove(user.id, removed.id)))
+      if (!removed || !(await groups.remove(user.id, removed.id, group.id)))
         throw new ApiError('VALIDATION', 'Этого участника удалить нельзя');
       deps.notify(removed.id, '👋 Создатель группы убрал вас из общего списка.');
       for (const m of group.members)
         if (m.id !== user.id && m.id !== removed.id)
-          deps.notify(m.id, `👋 ${removed.name}: больше не в общем списке.`);
-      return accessOf(await groups.find(user.id), user.id, owners);
+          deps.notify(m.id, `👋 ${removed.name}: больше не в общем списке.`, group.id);
+      return accessNow(group.id);
     }
 
     case 'supportLink': {
-      if (!sessionOf(group, user.id)) throw new ApiError('FORBIDDEN', 'Нет доступа');
+      if (!group || !sessionOf(group, user.id)) throw new ApiError('FORBIDDEN', 'Нет доступа');
       const stars = input.stars;
       if (typeof stars !== 'number' || !SUPPORT_STARS.includes(stars))
         throw new ApiError('VALIDATION', 'Неверная сумма');
@@ -170,7 +241,7 @@ export async function dispatch(
       const url = await telegram('createInvoiceLink', {
         title: 'Поддержать автора',
         description: `Когда ваша группа наберёт ${PLUS_STARS} звёзд, лимиты навсегда вырастут до ${PLUS_LIMITS.games} записей и ${PLUS_LIMITS.covers} загруженных обложек.`,
-        payload: 'support',
+        payload: `support:${group.id}`,
         currency: 'XTR',
         prices: [{ label: 'Поддержка', amount: stars }],
       });
@@ -181,5 +252,6 @@ export async function dispatch(
 
   const session = sessionOf(group, user.id);
   if (!group || !session) throw new ApiError('FORBIDDEN', 'Нет доступа');
-  return handle(action, input, session, deps.repoFor(group), deps.notify);
+  const notify: Notify = (chatId, text) => deps.notify(chatId, text, group.id);
+  return handle(action, input, session, deps.repoFor(group), notify);
 }

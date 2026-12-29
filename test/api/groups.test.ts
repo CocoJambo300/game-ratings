@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { limitsOf, MAX_MEMBERS, type Group, type Groups } from '../../supabase/functions/_shared/groups.ts';
+import { limitsOf, MAX_FREE_GROUPS, MAX_MEMBERS, NEW_GROUP_STARS, type Group, type Groups } from '../../supabase/functions/_shared/groups.ts';
 import { dispatch, type AccessDeps } from '../../supabase/functions/api/access.ts';
 import type { Member } from '../../supabase/functions/api/members.ts';
 import { createSupabaseRepo } from '../../supabase/functions/api/supabaseRepo.ts';
@@ -82,14 +82,20 @@ class FakeDb {
 
 /** Same rules as the SQL functions in the migration (those are checked on a real Postgres separately). */
 class FakeGroups implements Groups {
-  groups: Group[] = [{ id: 1, status: 'approved', home: true, inviteCode: 'c'.repeat(32), members: [], creatorId: 1, stars: 0, sections: ['games', 'cinema'] }];
+  groups: Group[] = [{ id: 1, status: 'approved', home: true, inviteCode: 'c'.repeat(32), members: [], creatorId: 1, createdBy: 1, stars: 0, sections: ['games', 'cinema'] }];
   private next = 2;
   private codes = 0;
   private newCode() {
     return (++this.codes).toString(16).padStart(32, 'd');
   }
-  async find(id: number) {
-    return structuredClone(this.groups.find((g) => g.members.some((m) => m.id === id)) ?? null);
+  /** [person, group], the latest at the end. */
+  private opened: [number, number][] = [];
+  async open(userId: number, groupId: number) {
+    this.opened.push([userId, groupId]);
+  }
+  async list(id: number) {
+    const last = (g: Group) => this.opened.findLastIndex(([u, x]) => u === id && x === g.id);
+    return structuredClone(this.groups.filter((g) => g.members.some((m) => m.id === id)).sort((a, b) => last(b) - last(a)));
   }
   async ensureHome(members: [Member, Member]) {
     this.groups[0].members = structuredClone(members);
@@ -97,14 +103,25 @@ class FakeGroups implements Groups {
   async setSections(id: number, sections: string[]) {
     this.groups.find((g) => g.id === id)!.sections = sections;
   }
-  async create(user: Member, sections: string[]) {
-    if (await this.find(user.id)) return null;
+  async create(user: Member, sections: string[], max: number) {
+    const own = (await this.list(user.id)).filter((g) => g.createdBy === user.id);
+    return own.length >= max ? null : this.add(user, sections);
+  }
+  private add(user: Member, sections: string[]) {
     const id = this.next++;
-    this.groups.push({ id, status: 'approved', home: false, inviteCode: String(id).padStart(32, 'a'), members: [user], creatorId: user.id, stars: 0, sections });
+    this.groups.push({ id, status: 'approved', home: false, inviteCode: String(id).padStart(32, 'a'), members: [user], creatorId: user.id, createdBy: user.id, stars: 0, sections });
+    this.opened.push([user.id, id]);
     return id;
   }
-  async rename(id: number, name: string) {
-    this.groups.flatMap((g) => g.members).find((m) => m.id === id)!.name = name;
+  async createPaid(charge: string, user: Member, stars: number, sections: string[]) {
+    if (this.charges.has(charge)) return null;
+    this.charges.add(charge);
+    const id = this.add(user, sections);
+    this.groups.at(-1)!.stars = stars;
+    return id;
+  }
+  async rename(id: number, groupId: number, name: string) {
+    this.groups.find((g) => g.id === groupId)!.members.find((m) => m.id === id)!.name = name;
   }
   async stats() {
     return [];
@@ -116,13 +133,13 @@ class FakeGroups implements Groups {
     const g = this.groups.find((x) => x.inviteCode === code);
     if (!g) return 'invalid' as const;
     if (g.members.some((m) => m.id === user.id)) return 'already' as const;
-    if (await this.find(user.id)) return 'busy' as const;
     g.members.push(user);
+    this.opened.push([user.id, g.id]);
     if (g.members.length === MAX_MEMBERS) g.inviteCode = null;
     return 'ok' as const;
   }
-  async leave(id: number) {
-    const g = this.groups.find((x) => x.members.some((m, i) => m.id === id && (!x.home || i > 1)));
+  async leave(id: number, groupId: number) {
+    const g = this.groups.find((x) => x.id === groupId && x.members.some((m, i) => m.id === id && (!x.home || i > 1)));
     if (!g) return null;
     g.members = g.members.filter((m) => m.id !== id);
     if (g.members.length === 0) this.groups = this.groups.filter((x) => x !== g);
@@ -132,15 +149,16 @@ class FakeGroups implements Groups {
     }
     return { groupId: g.id, deleted: g.members.length === 0 };
   }
-  async remove(creatorId: number, userId: number) {
-    const g = this.groups.find((x) => x.creatorId === creatorId && creatorId !== userId && x.members.some((m) => m.id === userId));
-    return g !== undefined && (await this.leave(userId)) !== null;
+  async remove(creatorId: number, userId: number, groupId: number) {
+    const g = this.groups.find((x) => x.id === groupId && x.creatorId === creatorId && creatorId !== userId);
+    return g !== undefined && (await this.leave(userId, groupId)) !== null;
   }
   private charges = new Set<string>();
-  async recordPayment(charge: string, userId: number, stars: number) {
+  async recordPayment(charge: string, userId: number, stars: number, groupId?: number) {
     if (this.charges.has(charge)) return false;
     this.charges.add(charge);
-    const g = this.groups.find((x) => x.members.some((m) => m.id === userId));
+    const id = groupId ?? (await this.list(userId))[0]?.id;
+    const g = this.groups.find((x) => x.id === id);
     if (g) g.stars += stars;
     return true;
   }
@@ -160,6 +178,7 @@ let db: FakeDb;
 let groups: FakeGroups;
 let sent: { method: string; body: Row }[];
 let removed: number[];
+let newGroupStars: number;
 
 const telegram = async (method: string, body: Row) => {
   sent.push({ method, body });
@@ -171,7 +190,8 @@ const api = (userId: number, action: string, input: Row = {}, username?: string)
     repoFor: (g) => createSupabaseRepo(db as never, g, limitsOf(g)),
     owners: OWNERS,
     telegram,
-    notify: (chat_id, text) => void sent.push({ method: 'notify', body: { chat_id, text } }),
+    newGroupStars,
+    notify: (chat_id, text, group) => void sent.push({ method: 'notify', body: { chat_id, text, group } }),
     removeCovers: async (id) => void removed.push(id),
   };
   return dispatch(action, input, { id: userId, first_name: `Имя${userId}`, username }, deps) as Promise<any>;
@@ -201,12 +221,16 @@ beforeEach(() => {
   groups = new FakeGroups();
   sent = [];
   removed = [];
+  newGroupStars = NEW_GROUP_STARS;
 });
 
 describe('access', () => {
   it('lets the original couple in without a request', async () => {
     expect(await api(2, 'access')).toEqual({
       status: 'ready',
+      groupId: 1,
+      groups: [{ id: 1, others: ['Глеб'] }],
+      newGroupStars: 0,
       canLeave: false,
       removable: [],
       plus: true,
@@ -393,6 +417,130 @@ describe('groups of up to five', () => {
   });
 });
 
+describe('several groups', () => {
+  const pay = (id: number, invoice_payload: string, charge: string, total_amount = 250) =>
+    bot({
+      message: {
+        message_id: 1,
+        chat: { id, type: 'private' },
+        from: { id, username: `user${id}` },
+        successful_payment: { total_amount, telegram_payment_charge_id: charge, invoice_payload },
+      },
+    });
+
+  it('gives a few more own groups for free while they have no price', async () => {
+    await makeCouple(10, 11);
+    expect((await api(10, 'access')).newGroupStars).toBe(0);
+    // A repeated request for the first list is not a request for one more.
+    expect((await api(10, 'requestAccess')).groups).toHaveLength(1);
+    for (let own = 2; own <= MAX_FREE_GROUPS; own++) {
+      const access = await api(10, 'requestAccess', { another: true, sections: ['cinema'] });
+      expect(access).toMatchObject({ status: 'invite', groupId: own + 1 });
+      expect(access.groups).toHaveLength(own);
+    }
+    await expect(api(10, 'requestAccess', { another: true })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(api(10, 'newGroupLink', { sections: ['games'] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    // Usual limits: nobody has paid.
+    await join(10, 12);
+    expect(await api(10, 'access')).toMatchObject({ status: 'ready', plus: false, limits: { games: 200, covers: 100 } });
+    // Groups one was invited to do not count.
+    expect(await api(12, 'requestAccess', { another: true })).toMatchObject({ status: 'invite' });
+  });
+
+  it('sells one more own group and creates it once, with raised limits', async () => {
+    newGroupStars = 250;
+    await expect(api(10, 'newGroupLink', { sections: ['games'] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await makeCouple(10, 11);
+    expect(await api(10, 'access')).toMatchObject({ groupId: 2, newGroupStars: 250 });
+    // No way around the payment.
+    expect((await api(10, 'requestAccess', { sections: ['games'], another: true })).groups).toHaveLength(1);
+
+    await expect(api(10, 'newGroupLink', { sections: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await api(10, 'newGroupLink', { sections: ['cinema'] });
+    const { payload, prices } = sent.at(-1)!.body;
+    expect(prices).toEqual([expect.objectContaining({ amount: 250 })]);
+    await bot({ pre_checkout_query: { id: 'p', invoice_payload: payload } });
+    expect(sent.at(-1)!.body.ok).toBe(true);
+    await bot({ pre_checkout_query: { id: 'p', invoice_payload: 'other' } });
+    expect(sent.at(-1)!.body.ok).toBe(false);
+    expect((await api(10, 'access')).groups).toHaveLength(1); // not paid yet
+
+    await pay(10, payload, 'x');
+    await pay(10, payload, 'x'); // delivered twice
+    const access = await api(10, 'access');
+    expect(access).toMatchObject({ status: 'invite', groupId: 3, groups: [{ id: 2, others: ['Имя11'] }, { id: 3, others: [] }] });
+    await join(10, 12);
+    expect(await api(10, 'access')).toMatchObject({ status: 'ready', plus: true, stars: 250, sections: ['cinema'], limits: { games: 1000 } });
+    // The stars went to the new group only.
+    expect(await api(10, 'access', { group: 2 })).toMatchObject({ plus: false, stars: 0 });
+  });
+
+  it('joining is free for those who already have a list, and their first own group is free too', async () => {
+    newGroupStars = 250;
+    await makeCouple(10, 11);
+    await makeCouple(20, 21);
+    await join(10, 20);
+    expect(await api(20, 'access')).toMatchObject({ groupId: 2, groups: [{ id: 2 }, { id: 3 }], newGroupStars: 250 });
+    // 11 was invited and has not started a group yet.
+    expect((await api(11, 'access')).newGroupStars).toBe(0);
+    expect(await api(11, 'requestAccess')).toMatchObject({ status: 'invite', groupId: 4, newGroupStars: 250 });
+  });
+
+  it('keeps every action inside the named group', async () => {
+    await makeCouple(10, 11);
+    await makeCouple(20, 21);
+    await join(20, 10); // 10 is in both, group 3 was opened last
+    const titles = async (id: number, group?: number) =>
+      (await api(id, 'listGames', group === undefined ? {} : { group })).map((g: Row) => g.title);
+
+    sent.length = 0;
+    const a = await api(10, 'createGame', { group: 2, game: { ...game, title: 'A' } });
+    expect(sent.map((s) => [s.body.chat_id, s.body.group])).toEqual([[11, 2]]);
+    await api(10, 'createGame', { group: 3, game: { ...game, title: 'B' } });
+    expect([await titles(10, 2), await titles(10, 3), await titles(10)]).toEqual([['A'], ['B'], ['B']]);
+    expect([await titles(11), await titles(20)]).toEqual([['A'], ['B']]);
+
+    // A record of one own group cannot be reached through another.
+    await expect(api(10, 'deleteGame', { group: 3, id: a.id })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    // Somebody else's group, whatever way it is named.
+    for (const group of [3, '3', null, 0]) await expect(api(11, 'listGames', { group })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(api(11, 'openGroup', { id: 3 })).rejects.toMatchObject({ code: 'VALIDATION' });
+    for (const action of ['setSections', 'supportLink', 'createGame'])
+      await expect(api(11, action, { group: 3, sections: ['games'], stars: 50, game })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    for (const action of ['leaveGroup', 'removeMember'])
+      await expect(api(11, action, { group: 3, userId: 20 })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+
+  it('switches groups, leaves one of them and supports the named one', async () => {
+    await makeCouple(10, 11);
+    await makeCouple(20, 21);
+    await join(20, 10);
+    expect((await api(10, 'openGroup', { id: 2 })).groupId).toBe(2);
+    expect((await api(10, 'access')).groupId).toBe(2);
+
+    await api(10, 'supportLink', { group: 3, stars: 50 });
+    await pay(10, sent.at(-1)!.body.payload, 's', 50);
+    expect([(await api(10, 'access', { group: 2 })).stars, (await api(10, 'access', { group: 3 })).stars]).toEqual([0, 50]);
+
+    // Removed from the open group: the app gets another one.
+    await api(20, 'removeMember', { userId: 10 });
+    expect(await api(10, 'access', { group: 3 })).toMatchObject({ status: 'ready', groupId: 2 });
+    await join(20, 10);
+    expect(await api(10, 'leaveGroup', { group: 3 })).toMatchObject({ status: 'ready', groupId: 2, groups: [{ id: 2 }] });
+  });
+
+  it('the original couple may join other groups, by username and without privileges there', async () => {
+    await api(1, 'access');
+    await makeCouple(10, 11);
+    await join(10, 1);
+    await api(1, 'access', {}, 'gleb');
+    expect(await api(1, 'access')).toMatchObject({ groupId: 2, canLeave: true, admin: true });
+    expect((await api(10, 'access')).session.others.at(-1).name).not.toBe('Глеб');
+    expect((await api(10, 'access')).removable).toEqual([11, 1]);
+    expect(await api(1, 'access', { group: 1 }, 'gleb')).toMatchObject({ canLeave: false, session: { me: { name: 'Глеб' } } });
+  });
+});
+
 describe('isolation between couples', () => {
   beforeEach(async () => {
     await api(1, 'access');
@@ -460,7 +608,7 @@ describe('limits, leaving, support', () => {
       message: {
         message_id: 1,
         chat: { id, type: 'private' },
-        successful_payment: { total_amount: stars, telegram_payment_charge_id: charge },
+        successful_payment: { total_amount: stars, telegram_payment_charge_id: charge, invoice_payload: 'support' },
       },
     });
   const fill = (games: number, covers: number) => {
@@ -532,7 +680,7 @@ describe('limits, leaving, support', () => {
       message: {
         message_id: 1,
         chat: { id: 10, type: 'private' },
-        successful_payment: { total_amount: 100, telegram_payment_charge_id: 'c' },
+        successful_payment: { total_amount: 100, telegram_payment_charge_id: 'c', invoice_payload: 'support:2' },
       },
     });
     expect(sent.slice(-2).map((s) => s.body.chat_id)).toEqual([10, 1]);
