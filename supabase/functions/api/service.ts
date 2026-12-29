@@ -10,9 +10,11 @@ import {
   COVER_PATH_RE,
   LIMITS,
   REACTIONS,
+  isIntIn,
   parseGameInput,
   parseId,
   parseRatingInput,
+  parseSeasons,
   type GameValue,
   type ItemKind,
 } from './validate.ts';
@@ -42,6 +44,11 @@ export function gameDto(row: GameRow) {
       reactions: r.reactions.map((x) => ({ userId: x.user_id, emoji: x.emoji })),
       updatedAt: new Date(r.updated_at).toISOString(),
     })),
+    seasons: row.seasons,
+    // Scores outside the current seasons are kept in the database but not shown.
+    episodeRatings: row.episode_ratings
+      .filter((e) => e.season <= row.seasons.length)
+      .map((e) => ({ userId: e.user_id, season: e.season, scores: e.scores.slice(0, row.seasons[e.season - 1]) })),
   };
 }
 
@@ -69,6 +76,13 @@ async function loadGame(repo: Repo, id: number) {
   const row = await repo.getGame(id);
   if (!row) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
   return gameDto(row);
+}
+
+async function requireSeries(repo: Repo, id: number): Promise<GameRow> {
+  const row = await repo.getGame(id);
+  if (!row) throw new ApiError('NOT_FOUND', NOT_FOUND_TEXT);
+  if (row.kind !== 'series') throw new ApiError('VALIDATION', 'Серии бывают только у сериалов');
+  return row;
 }
 
 /** Removing an old cover must never fail the user's action. */
@@ -182,6 +196,29 @@ export async function handle(
         await repo.clearReactions(old.id);
       }
       tellOthers(ratingText(session.me.name, before.title, old, rating.value));
+      return loadGame(repo, gameId);
+    }
+
+    // Seasons belong to the record, so everyone may change them. No news about them or
+    // about episodes: a message for each episode would be too much.
+    case 'setSeasons': {
+      const gameId = requireId(input.gameId);
+      const seasons = parseSeasons(input.seasons);
+      if (!seasons) throw new ApiError('VALIDATION', `В сезоне может быть от 1 до ${LIMITS.episodes} серий`);
+      await requireSeries(repo, gameId);
+      await repo.setSeasons(gameId, seasons);
+      return loadGame(repo, gameId);
+    }
+
+    case 'rateEpisode': {
+      const gameId = requireId(input.gameId);
+      const { season, episode } = input;
+      const score = input.score ?? null;
+      if (score !== null && !isIntIn(score, 1, 10)) throw new ApiError('VALIDATION', 'Оценка — целое число от 1 до 10');
+      const { seasons } = await requireSeries(repo, gameId);
+      if (!isIntIn(season, 1, seasons.length) || !isIntIn(episode, 1, seasons[season - 1]))
+        throw new ApiError('VALIDATION', 'Такой серии нет: возможно, число серий изменили');
+      await repo.rateEpisode(gameId, me, season, episode, score);
       return loadGame(repo, gameId);
     }
 

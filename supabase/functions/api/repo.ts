@@ -28,6 +28,9 @@ export interface GameRow {
   created_at: string;
   updated_at: string;
   ratings: RatingRow[];
+  /** Number of episodes in each season of a series. */
+  seasons: number[];
+  episode_ratings: { user_id: number; season: number; scores: (number | null)[] }[];
 }
 
 export interface RepoLimits {
@@ -62,6 +65,10 @@ export interface Repo {
   setReaction(ratingId: number, userId: number, emoji: string | null): Promise<void>;
   /** Removes everyone's reactions to a rating found with getGame. */
   clearReactions(ratingId: number): Promise<void>;
+  /** The game must have been found with getGame. */
+  setSeasons(gameId: number, seasons: number[]): Promise<void>;
+  /** Sets or removes (null) a score; the game must have been found with getGame. */
+  rateEpisode(gameId: number, userId: number, season: number, episode: number, score: number | null): Promise<void>;
 
   /** Stores an image in the private bucket under `path`. */
   uploadCover(path: string, bytes: Uint8Array, mime: string): Promise<void>;

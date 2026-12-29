@@ -98,7 +98,7 @@ class MemoryRepo implements Repo {
   async insertGame(fields: GameFields, createdBy: number) {
     const now = new Date().toISOString();
     const id = this.nextId++;
-    this.games.push({ id, ...fields, created_by: createdBy, created_at: now, updated_at: now, ratings: [] });
+    this.games.push({ id, ...fields, created_by: createdBy, created_at: now, updated_at: now, ratings: [], seasons: [], episode_ratings: [] });
     return id;
   }
   async updateGame(id: number, fields: GameFields) {
@@ -130,6 +130,16 @@ class MemoryRepo implements Repo {
   }
   async clearReactions(ratingId: number) {
     this.rating(ratingId).reactions = [];
+  }
+  async setSeasons(gameId: number, seasons: number[]) {
+    this.games.find((x) => x.id === gameId)!.seasons = seasons;
+  }
+  async rateEpisode(gameId: number, userId: number, season: number, episode: number, score: number | null) {
+    const all = this.games.find((x) => x.id === gameId)!.episode_ratings;
+    let row = all.find((e) => e.user_id === userId && e.season === season);
+    if (!row) all.push((row = { user_id: userId, season, scores: [] }));
+    while (row.scores.length < episode) row.scores.push(null);
+    row.scores[episode - 1] = score;
   }
   async uploadCover(path: string, bytes: Uint8Array) {
     this.covers.set(path, bytes);
@@ -255,6 +265,44 @@ describe('service', () => {
     expect(await run('createGame', { game: gameInput })).toMatchObject({ kind: 'game' });
     await expectApiError(run('createGame', { game: { ...gameInput, platform: '' } }), 'VALIDATION');
     await expectApiError(run('createGame', { game: { ...gameInput, kind: 'book' } }), 'VALIDATION');
+  });
+
+  it('scores episodes of a series without touching the overall score or sending news', async () => {
+    const repo = new MemoryRepo();
+    const news: string[] = [];
+    const run = (action: string, input: Record<string, unknown>, who = session) =>
+      handle(action, input, who, repo, (_id, text) => void news.push(text)) as Promise<any>;
+    const { id } = await run('createGame', { game: { ...gameInput, kind: 'series' }, myRating: { score: 9, comment: null } });
+    news.length = 0;
+
+    await expectApiError(run('rateEpisode', { gameId: id, season: 1, episode: 1, score: 8 }), 'VALIDATION');
+    expect(await run('setSeasons', { gameId: id, seasons: [3, 2] }, partnerSession)).toMatchObject({ seasons: [3, 2] });
+    await run('rateEpisode', { gameId: id, season: 1, episode: 3, score: 8 });
+    await run('rateEpisode', { gameId: id, season: 2, episode: 1, score: 5 }, partnerSession);
+    let g = await run('rateEpisode', { gameId: id, season: 1, episode: 1, score: 10 });
+    expect(g.episodeRatings).toEqual([
+      { userId: 111, season: 1, scores: [10, null, 8] },
+      { userId: 222, season: 2, scores: [5] },
+    ]);
+    expect(g.ratings).toMatchObject([{ userId: 111, score: 9 }]);
+    expect(news).toEqual([]);
+
+    // Hidden, not lost, when the seasons become shorter; an edit of the record keeps them.
+    g = await run('setSeasons', { gameId: id, seasons: [2] });
+    expect(g.episodeRatings).toEqual([{ userId: 111, season: 1, scores: [10, null] }]);
+    await run('setSeasons', { gameId: id, seasons: [3, 2] });
+    g = await run('updateGame', { id, game: { ...gameInput, kind: 'series', title: 'X' } });
+    expect(g).toMatchObject({ seasons: [3, 2], episodeRatings: [{ scores: [10, null, 8] }, { scores: [5] }] });
+    g = await run('rateEpisode', { gameId: id, season: 1, episode: 1, score: null });
+    expect(g.episodeRatings[0].scores).toEqual([null, null, 8]);
+
+    for (const [season, episode, score] of [[0, 1, 5], [3, 1, 5], [1, 4, 5], [1, 0, 5], [1, 1.5, 5], ['1', 1, 5], [1, 1, 11], [1, 1, 0], [1, 1, '5']])
+      await expectApiError(run('rateEpisode', { gameId: id, season, episode, score }), 'VALIDATION');
+    for (const seasons of [undefined, 'x', [0], [301], [1.5], Array(51).fill(1)])
+      await expectApiError(run('setSeasons', { gameId: id, seasons }), 'VALIDATION');
+    await expectApiError(run('setSeasons', { gameId: 99, seasons: [1] }), 'NOT_FOUND');
+    const movie = await run('createGame', { game: { ...gameInput, kind: 'movie' } });
+    await expectApiError(run('setSeasons', { gameId: movie.id, seasons: [1] }), 'VALIDATION');
   });
 
   it("reacts only to the partner's rating and notifies about a new reaction", async () => {

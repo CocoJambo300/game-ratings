@@ -3,6 +3,7 @@ import { useRouter } from '../app/router';
 import { useSession, useStore } from '../app/store';
 import { Cover } from '../components/Cover';
 import { EmptyState, FieldError, Section } from '../components/common';
+import { Episodes } from '../components/Episodes';
 import { Screen } from '../components/Screen';
 import { ScoreBadge, ScoreInput } from '../components/Score';
 import { errorMessage } from '../data/errors';
@@ -262,6 +263,8 @@ function GameDetailsView({ game }: { game: Game }) {
           <OtherRating key={m.id} game={game} member={m} session={session} />
         ))}
       </Section>
+
+      {game.kind === 'series' && <Episodes game={game} />}
 
       <Section>
         <div className="actions">

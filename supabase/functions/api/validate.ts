@@ -6,6 +6,9 @@ export const LIMITS = {
   comment: 2000,
   url: 2000,
   maxHours: 10000,
+  /** Same numbers as in the checks of games.seasons and episode_ratings. */
+  seasons: 50,
+  episodes: 300,
   coverBytes: 2 * 1024 * 1024,
 } as const;
 
@@ -65,6 +68,16 @@ function asObject(v: unknown): Record<string, unknown> {
 
 export function parseId(v: unknown): number | null {
   return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null;
+}
+
+export function isIntIn(v: unknown, min: number, max: number): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+}
+
+/** Number of episodes in each season, or null if it makes no sense. */
+export function parseSeasons(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length > LIMITS.seasons) return null;
+  return raw.every((n) => isIntIn(n, 1, LIMITS.episodes)) ? raw : null;
 }
 
 /** `defaultKind` is used when the client does not send a kind (an app version opened before «Кино»). */

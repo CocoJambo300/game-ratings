@@ -14,6 +14,7 @@ class FakeDb {
   games: Row[] = [];
   ratings: Row[] = [];
   reactions: Row[] = [];
+  episodeRatings: Row[] = [];
   files = new Set<string>();
   fileAge = 0;
   private nextId = 1;
@@ -30,6 +31,7 @@ class FakeDb {
       if (op === 'update') hit.forEach((r) => Object.assign(r, patch));
       if (op === 'delete') db[table] = db[table].filter((r) => !hit.includes(r));
       const data = structuredClone(hit);
+      if (table === 'games') data.forEach((g) => (g.episode_ratings = structuredClone(db.episodeRatings.filter((e) => e.game_id === g.id))));
       if (table === 'games') data.forEach((g) => (g.ratings = structuredClone(
         db.ratings
           .filter((r) => r.game_id === g.id)
@@ -45,7 +47,7 @@ class FakeDb {
       delete: () => ((op = 'delete'), q),
       insert: (r: Row) => {
         const now = new Date().toISOString();
-        const row = { ...r, id: db.nextId++, created_at: now, updated_at: now };
+        const row = { seasons: [], ...r, id: db.nextId++, created_at: now, updated_at: now };
         db[table].push(row);
         filters.push(['id', row.id]);
         return q;
@@ -62,6 +64,12 @@ class FakeDb {
       then: (ok: (v: unknown) => unknown) => Promise.resolve(run()).then(ok),
     };
     return q;
+  }
+
+  /** rate_episode; the arithmetic of arrays is checked on a real Postgres. */
+  async rpc(_name: string, p: Row) {
+    this.episodeRatings.push({ game_id: p.p_game, user_id: p.p_user, season: p.p_season, scores: [p.p_score] });
+    return { error: null };
   }
 
   storage = {
@@ -623,18 +631,25 @@ describe('isolation between couples', () => {
   });
 
   it("cannot read or change another couple's record", async () => {
-    const { id } = await api(10, 'createGame', { game, myRating: { score: 9, comment: 'секрет' } });
-    const before = structuredClone([db.games, db.ratings]);
+    const { id } = await api(10, 'createGame', { game: { ...game, kind: 'series' }, myRating: { score: 9, comment: 'секрет' } });
+    await api(10, 'setSeasons', { gameId: id, seasons: [2] });
+    expect(await api(11, 'rateEpisode', { gameId: id, season: 1, episode: 1, score: 7 })).toMatchObject({
+      seasons: [2],
+      episodeRatings: [{ userId: 11, season: 1, scores: [7] }],
+    });
+    const before = structuredClone([db.games, db.ratings, db.episodeRatings]);
     for (const stranger of [1, 20]) {
       for (const [action, input] of [
         ['updateGame', { id, game: { ...game, title: 'взлом' } }],
         ['deleteGame', { id }],
         ['setMyRating', { gameId: id, rating: { score: 1, comment: null } }],
         ['setReaction', { gameId: id, reaction: '🔥' }],
+        ['setSeasons', { gameId: id, seasons: [9] }],
+        ['rateEpisode', { gameId: id, season: 1, episode: 1, score: 1 }],
       ] as const)
         await expect(api(stranger, action, input)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     }
-    expect([db.games, db.ratings]).toEqual(before);
+    expect([db.games, db.ratings, db.episodeRatings]).toEqual(before);
   });
 
   it("cannot open or delete another couple's cover", async () => {

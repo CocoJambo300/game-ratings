@@ -7,6 +7,9 @@ export const LIMITS = {
   comment: 2000,
   url: 2000,
   maxHours: 10000,
+  /** Same numbers as in the checks of games.seasons and episode_ratings. */
+  seasons: 50,
+  episodes: 300,
 } as const;
 
 export type FieldErrors<T> = Partial<Record<keyof T, string>>;

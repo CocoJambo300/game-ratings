@@ -48,6 +48,8 @@ interface StoreValue {
   deleteGame(id: number): Promise<void>;
   setMyRating(gameId: number, rating: RatingInput): Promise<Game>;
   setReaction(gameId: number, userId: UserId, reaction: Reaction | null): Promise<Game>;
+  setSeasons(gameId: number, seasons: number[]): Promise<Game>;
+  rateEpisode(gameId: number, season: number, episode: number, score: number | null): Promise<Game>;
   uploadCover(image: Blob): Promise<UploadedCover>;
   getCoverImage(fileId: string): Promise<Blob>;
   /** List screen preferences survive navigation between screens. */
@@ -187,6 +189,9 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
         provider.deleteGame(id).then(() => setGames((list) => list.filter((g) => g.id !== id))),
       setMyRating: (gameId, rating) => provider.setMyRating(gameId, rating).then(upsert),
       setReaction: (gameId, userId, reaction) => provider.setReaction(gameId, userId, reaction).then(upsert),
+      setSeasons: (gameId, seasons) => provider.setSeasons(gameId, seasons).then(upsert),
+      rateEpisode: (gameId, season, episode, score) =>
+        provider.rateEpisode(gameId, season, episode, score).then(upsert),
       uploadCover: (image) => provider.uploadCover(image),
       getCoverImage: (fileId) => provider.getCoverImage(fileId),
       sort,

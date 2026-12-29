@@ -58,6 +58,18 @@ export interface Game {
   updatedAt: string;
   /** At most one rating per member. */
   ratings: Rating[];
+  /** Number of episodes in each season of a series; empty until somebody adds one. */
+  seasons: number[];
+  episodeRatings: EpisodeRatings[];
+}
+
+/** One person's scores in one season. */
+export interface EpisodeRatings {
+  userId: UserId;
+  /** From 1. */
+  season: number;
+  /** By episode, from the first one; may be shorter than the season. */
+  scores: (number | null)[];
 }
 
 /** Editable fields of a game. */

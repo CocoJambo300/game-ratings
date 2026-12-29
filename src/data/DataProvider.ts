@@ -60,6 +60,12 @@ export interface DataProvider {
   /** Sets (or removes, with null) the current user's reaction to `userId`'s rating. */
   setReaction(gameId: number, userId: UserId, reaction: Reaction | null): Promise<Game>;
 
+  /** Number of episodes in each season. Scores beyond them are hidden, not deleted. */
+  setSeasons(gameId: number, seasons: number[]): Promise<Game>;
+
+  /** Sets (or removes, with null) the current user's score of one episode. */
+  rateEpisode(gameId: number, season: number, episode: number, score: number | null): Promise<Game>;
+
   /** Stores an already compressed image and returns its ids. */
   uploadCover(image: Blob): Promise<UploadedCover>;
 

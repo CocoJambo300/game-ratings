@@ -9,7 +9,7 @@ const BUCKET = 'covers';
 const SIGNED_URL_SECONDS = 24 * 60 * 60;
 
 const GAME_COLUMNS =
-  'id, kind, title, platform, finished_at, status, hours, cover_url, cover_file_id, cover_thumb_file_id, created_by, created_at, updated_at, ratings (id, game_id, user_id, score, comment, updated_at, reactions (user_id, emoji))';
+  'id, kind, title, platform, finished_at, status, hours, cover_url, cover_file_id, cover_thumb_file_id, created_by, created_at, updated_at, seasons, episode_ratings (user_id, season, scores), ratings (id, game_id, user_id, score, comment, updated_at, reactions (user_id, emoji))';
 
 function fail(what: string, error: { message: string }): never {
   throw new Error(`${what}: ${error.message}`);
@@ -106,8 +106,8 @@ export function createSupabaseRepo(db: SupabaseClient, group: { id: number; home
     async deleteGame(id) {
       const { data, error } = await db.from('games').delete().eq('group_id', group.id).eq('id', id).select('*');
       if (error) fail('deleteGame', error);
-      const row = (data ?? [])[0] as Omit<GameRow, 'ratings'> | undefined;
-      return row ? { ...row, ratings: [] } : null;
+      const row = (data ?? [])[0] as Omit<GameRow, 'ratings' | 'episode_ratings'> | undefined;
+      return row ? { ...row, ratings: [], episode_ratings: [] } : null;
     },
 
     async upsertRating(gameId, userId, score, comment) {
@@ -131,6 +131,22 @@ export function createSupabaseRepo(db: SupabaseClient, group: { id: number; home
     async clearReactions(ratingId) {
       const { error } = await db.from('reactions').delete().eq('rating_id', ratingId);
       if (error) fail('clearReactions', error);
+    },
+
+    async setSeasons(gameId, seasons) {
+      const { error } = await db.from('games').update({ seasons }).eq('group_id', group.id).eq('id', gameId);
+      if (error) fail('setSeasons', error);
+    },
+
+    async rateEpisode(gameId, userId, season, episode, score) {
+      const { error } = await db.rpc('rate_episode', {
+        p_game: gameId,
+        p_user: userId,
+        p_season: season,
+        p_episode: episode,
+        p_score: score,
+      });
+      if (error) fail('rateEpisode', error);
     },
 
     async uploadCover(path, bytes, mime) {

@@ -18,6 +18,8 @@ interface SeedGame {
   status: GameStatus;
   hours: number | null;
   scores: [number | null, number | null];
+  /** Episodes in each season of a series. */
+  seasons?: number[];
   comments?: [string | null, string | null];
 }
 
@@ -109,6 +111,7 @@ export const SEED_GAMES: SeedGame[] = [
     status: 'completed',
     hours: 12,
     scores: [9, 9],
+    seasons: [9, 9],
   },
   { kind: 'movie', title: 'Дюна', platform: '', finishedAt: null, status: 'planned', hours: null, scores: [null, null] },
   { kind: 'series', title: 'Разделение', platform: '', finishedAt: null, status: 'planned', hours: null, scores: [null, null] },

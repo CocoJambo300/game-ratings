@@ -70,6 +70,14 @@ function seedDb(): MockDb {
       coverUrl: null,
       coverFileId: null,
       coverThumbFileId: null,
+      seasons: s.seasons ?? [],
+      episodeRatings: (s.seasons ?? []).flatMap((n, i) =>
+        MOCK_MEMBERS.map((m) => ({
+          userId: m.id,
+          season: i + 1,
+          scores: Array.from({ length: n }, (_, e) => 6 + ((e * 3 + m.id * 2 + i) % 5)),
+        })),
+      ),
       createdBy: MOCK_MEMBERS[id % 2].id,
       createdAt: now,
       updatedAt: now,
@@ -149,7 +157,10 @@ export class MockProvider implements DataProvider {
       // Data saved before groups of five has no `reactions`.
       .map(({ gameId: _gameId, ...r }) => ({ ...r, reactions: r.reactions ?? [] }));
     // Data saved before «Кино» has no kind.
-    return { ...row, kind: row.kind ?? 'game', ratings };
+    const episodeRatings = (row.episodeRatings ?? [])
+      .filter((e) => e.season <= row.seasons.length && this.members.some((m) => m.id === e.userId))
+      .map((e) => ({ ...e, scores: e.scores.slice(0, row.seasons[e.season - 1]) }));
+    return { ...row, kind: row.kind ?? 'game', ratings, seasons: row.seasons ?? [], episodeRatings };
   }
 
   private findGame(db: MockDb, id: number): GameRow {
@@ -272,6 +283,8 @@ export class MockProvider implements DataProvider {
     const row: GameRow = {
       id: db.nextGameId++,
       ...data,
+      seasons: [],
+      episodeRatings: [],
       createdBy: this.meId,
       createdAt: now,
       updatedAt: now,
@@ -321,6 +334,28 @@ export class MockProvider implements DataProvider {
       throw new DataError('Пока не на что реагировать: оценки ещё нет', 'VALIDATION');
     target.reactions = (target.reactions ?? []).filter((r) => r.userId !== this.meId);
     if (reaction) target.reactions.push({ userId: this.meId, emoji: reaction });
+    this.save(db);
+    return this.assemble(db, row);
+  }
+
+  async setSeasons(gameId: number, seasons: number[]): Promise<Game> {
+    await this.tick();
+    const db = this.load();
+    const row = this.findGame(db, gameId);
+    row.seasons = seasons;
+    this.save(db);
+    return this.assemble(db, row);
+  }
+
+  async rateEpisode(gameId: number, season: number, episode: number, score: number | null): Promise<Game> {
+    await this.tick();
+    const db = this.load();
+    const row = this.findGame(db, gameId);
+    row.episodeRatings ??= [];
+    let mine = row.episodeRatings.find((e) => e.userId === this.meId && e.season === season);
+    if (!mine) row.episodeRatings.push((mine = { userId: this.meId, season, scores: [] }));
+    while (mine.scores.length < episode) mine.scores.push(null);
+    mine.scores[episode - 1] = score;
     this.save(db);
     return this.assemble(db, row);
   }

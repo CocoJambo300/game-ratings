@@ -150,6 +150,14 @@ export class SupabaseProvider implements DataProvider {
     return this.call<Game>('setReaction', { gameId, userId, reaction });
   }
 
+  setSeasons(gameId: number, seasons: number[]): Promise<Game> {
+    return this.call<Game>('setSeasons', { gameId, seasons });
+  }
+
+  rateEpisode(gameId: number, season: number, episode: number, score: number | null): Promise<Game> {
+    return this.call<Game>('rateEpisode', { gameId, season, episode, score });
+  }
+
   async uploadCover(image: Blob): Promise<UploadedCover> {
     const data = await blobToBase64(image);
     return this.call<UploadedCover>('uploadCover', { data, mime: image.type || 'image/jpeg' });

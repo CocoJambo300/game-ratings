@@ -33,6 +33,8 @@ function game(p: Partial<Game> & { scores?: (number | null)[] }): Game {
     createdAt: '',
     updatedAt: '',
     ratings,
+    seasons: [],
+    episodeRatings: [],
     ...rest,
   };
 }

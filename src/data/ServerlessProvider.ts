@@ -113,6 +113,14 @@ export class ServerlessProvider implements DataProvider {
     return Promise.reject(new DataError('Реакции не поддерживаются этим сервером', 'UNSUPPORTED'));
   }
 
+  setSeasons(): Promise<Game> {
+    return Promise.reject(new DataError('Серии не поддерживаются этим сервером', 'UNSUPPORTED'));
+  }
+
+  rateEpisode(): Promise<Game> {
+    return Promise.reject(new DataError('Серии не поддерживаются этим сервером', 'UNSUPPORTED'));
+  }
+
   async uploadCover(image: Blob): Promise<UploadedCover> {
     const data = await blobToBase64(image);
     return call<UploadedCover>('uploadCover', { data, mime: image.type || 'image/jpeg' });
