@@ -1,4 +1,5 @@
 import { PLUS_LIMITS, type Access } from '../domain/access';
+import type { GroupStats } from '../domain/admin';
 import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
 import { base64ToBlob, blobToBase64 } from './base64';
 import type { DataProvider } from './DataProvider';
@@ -49,11 +50,11 @@ function call<T>(name: string, input: Record<string, unknown> = {}): Promise<T> 
 export class ServerlessProvider implements DataProvider {
   async getAccess(): Promise<Access> {
     const session = await call<Session>('me');
-    return { status: 'ready', session, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'] };
+    return { status: 'ready', session, canLeave: false, plus: true, stars: 0, limits: PLUS_LIMITS, sections: ['games', 'cinema'], admin: false };
   }
 
   requestAccess(): Promise<Access> {
-    return Promise.reject(new DataError('Заявки не поддерживаются этим сервером', 'UNSUPPORTED'));
+    return Promise.reject(new DataError('Новые списки не поддерживаются этим сервером', 'UNSUPPORTED'));
   }
 
   setSections(): Promise<Access> {
@@ -62,6 +63,10 @@ export class ServerlessProvider implements DataProvider {
 
   leaveGroup(): Promise<Access> {
     return Promise.reject(new DataError('Выход не поддерживается этим сервером', 'UNSUPPORTED'));
+  }
+
+  getAdminStats(): Promise<GroupStats[]> {
+    return Promise.reject(new DataError('Статистика недоступна на этом сервере', 'UNSUPPORTED'));
   }
 
   createSupportLink(): Promise<string> {

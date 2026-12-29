@@ -1,4 +1,5 @@
 import type { Access } from '../domain/access';
+import type { GroupStats } from '../domain/admin';
 import type { Section } from '../domain/sections';
 import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
 
@@ -15,7 +16,7 @@ export interface DataProvider {
   /** Whether the user has a shared list and with whom. Works for anyone. */
   getAccess(): Promise<Access>;
 
-  /** Asks the owner of the app for a new list. */
+  /** Starts a new list; the next step is to invite the partner. */
   requestAccess(sections: Section[]): Promise<Access>;
 
   /** Changes the categories for both members; records of a hidden one are kept. */
@@ -23,6 +24,9 @@ export interface DataProvider {
 
   /** Leaves the shared list; the last one to leave deletes it. */
   leaveGroup(): Promise<Access>;
+
+  /** All lists in numbers; only for the owner of the app. */
+  getAdminStats(): Promise<GroupStats[]>;
 
   /** Link of a Telegram Stars invoice. */
   createSupportLink(stars: number): Promise<string>;

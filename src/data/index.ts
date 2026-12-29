@@ -13,7 +13,7 @@ export type { DataProvider } from './DataProvider';
  *  - inside Telegram, served by tgcloud  → ServerlessProvider (Telegram Serverless);
  *  - in a plain browser                  → MockProvider with demo data. URL params:
  *    ?as=2 — act as the second member, ?denied=1 — "no access" screen,
- *    ?access=none|pending|rejected|invite — steps before the list opens,
+ *    ?access=none|rejected|invite — steps before the list opens,
  *    ?reset=1 — restore the demo data.
  */
 export function createProvider(): DataProvider {
@@ -35,6 +35,6 @@ export function createProvider(): DataProvider {
   return new MockProvider({
     meId: params.get('as') === '2' ? 2 : 1,
     denied: params.get('denied') === '1',
-    access: (['none', 'pending', 'rejected', 'invite'] as Access['status'][]).find((s) => s === params.get('access')),
+    access: (['none', 'rejected', 'invite'] as Access['status'][]).find((s) => s === params.get('access')),
   });
 }

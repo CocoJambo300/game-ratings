@@ -1,12 +1,13 @@
-// Who belongs to which group. A group is a couple with its own list; a new one
-// works only after the owner of the app has approved the request.
+// Who belongs to which group. A group is a couple with its own list; anyone can
+// start one and invite a partner.
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import type { Member } from '../api/members.ts';
 
 export const BOT_USERNAME = 'ratings_GE_bot';
 
-export type GroupStatus = 'pending' | 'approved' | 'rejected';
+/** 'rejected' — closed by the owner of the app. */
+export type GroupStatus = 'approved' | 'rejected';
 /** Categories a couple can keep track of. Same keys as SECTIONS in src/domain/sections.ts. */
 export const SECTION_LABELS: Record<string, string> = { games: 'Игры', cinema: 'Кино' };
 export const ALL_SECTIONS = Object.keys(SECTION_LABELS);
@@ -55,15 +56,28 @@ export function limitsOf(group: Pick<Group, 'home' | 'stars'>): Limits {
   return hasPlus(group) ? PLUS_LIMITS : FREE_LIMITS;
 }
 
+/** Numbers for the owner's panel. Same shape as in src/domain/admin.ts. */
+export interface GroupStats {
+  id: number;
+  createdAt: string;
+  home: boolean;
+  members: string[];
+  games: number;
+  cinema: number;
+  covers: number;
+  stars: number;
+  lastActivity: string | null;
+}
+
 export interface Groups {
   find(userId: number): Promise<Group | null>;
   /** Adds the two ALLOWED_USERS to the home group (safe to repeat). */
   ensureHome(members: [Member, Member]): Promise<void>;
-  /** Id of the new pending group, or null if the person already has one. */
-  request(user: Member, sections: string[]): Promise<number | null>;
+  /** Id of the new group, or null if the person already has one. */
+  create(user: Member, sections: string[]): Promise<number | null>;
   setSections(groupId: number, sections: string[]): Promise<void>;
-  /** The approved/rejected group, or null if it is no longer pending. */
-  decide(groupId: number, approve: boolean): Promise<Group | null>;
+  rename(userId: number, name: string): Promise<void>;
+  stats(): Promise<GroupStats[]>;
   findByInvite(code: string): Promise<Group | null>;
   join(code: string, user: Member): Promise<JoinResult>;
   leave(userId: number): Promise<{ groupId: number; deleted: boolean } | null>;
@@ -77,7 +91,9 @@ export function inviteLink(code: string): string {
   return `https://t.me/${BOT_USERNAME}?start=${code}`;
 }
 
-export function displayName(user: { first_name?: string }): string {
+/** @username, or the first name for people without one. The home group has its names in ALLOWED_USERS. */
+export function displayName(user: { first_name?: string; username?: string }): string {
+  if (user.username) return `@${user.username}`;
   return [...(user.first_name ?? '').trim()].slice(0, 32).join('') || 'Без имени';
 }
 
@@ -91,6 +107,11 @@ interface Row {
   sections: string[];
   members: { user_id: number; name: string; slot: number }[];
   payments: { stars: number }[];
+}
+
+interface StatsRow extends Omit<GroupStats, 'createdAt' | 'lastActivity'> {
+  created_at: string;
+  last_activity: string | null;
 }
 
 function toGroup(row: Row): Group {
@@ -129,7 +150,7 @@ export function createGroups(db: SupabaseClient): Groups {
       const res = await db.from('members').upsert(rows, { onConflict: 'user_id', ignoreDuplicates: true });
       check('ensureHome', res.error);
     },
-    async request(user, sections) {
+    async create(user, sections) {
       const { data, error } = await db.rpc('request_group', {
         p_user: user.id,
         p_name: user.name,
@@ -142,18 +163,24 @@ export function createGroups(db: SupabaseClient): Groups {
       const { error } = await db.from('groups').update({ sections }).eq('id', groupId);
       check('setSections', error);
     },
-    async decide(groupId, approve) {
-      const { data, error } = await db
-        .from('groups')
-        .update({
-          status: approve ? 'approved' : 'rejected',
-          invite_code: approve ? crypto.randomUUID().replaceAll('-', '') : null,
-        })
-        .eq('id', groupId)
-        .eq('status', 'pending')
-        .select('id');
-      check('decide', error);
-      return (data ?? []).length > 0 ? one('id', groupId) : null;
+    async rename(userId, name) {
+      const { error } = await db.from('members').update({ name }).eq('user_id', userId);
+      check('rename', error);
+    },
+    async stats() {
+      const { data, error } = await db.rpc('admin_stats');
+      check('admin_stats', error);
+      return (data as StatsRow[]).map((g) => ({
+        id: g.id,
+        createdAt: g.created_at,
+        home: g.home,
+        members: g.members,
+        games: g.games,
+        cinema: g.cinema,
+        covers: g.covers,
+        stars: g.stars,
+        lastActivity: g.last_activity,
+      }));
     },
     async findByInvite(code) {
       const group = await one('invite_code', code);

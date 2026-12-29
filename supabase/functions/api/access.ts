@@ -1,5 +1,5 @@
-// Everything that happens before a person reaches the list: request, approval,
-// invitation, leaving. Other actions go to service.ts with the caller's own group.
+// Everything around the list itself: starting one, inviting a partner, leaving,
+// the owner's panel. Other actions go to service.ts with the caller's own group.
 
 import {
   ALL_SECTIONS,
@@ -10,7 +10,6 @@ import {
   PLUS_LIMITS,
   PLUS_STARS,
   parseSections,
-  sectionsText,
   type Group,
   type Groups,
   type Limits,
@@ -28,7 +27,7 @@ export const SUPPORT_STARS = [50, 100, 250];
 
 /** Same shape as Access in src/domain/access.ts. */
 export type Access =
-  | { status: 'none' | 'pending' | 'rejected' }
+  | { status: 'none' | 'rejected' }
   | { status: 'invite'; link: string }
   | {
       status: 'ready';
@@ -38,13 +37,15 @@ export type Access =
       stars: number;
       limits: Limits;
       sections: string[];
+      /** May open the panel with statistics. */
+      admin: boolean;
     };
 
 export interface AccessDeps {
   groups: Groups;
   /** Storage limited to one group. */
   repoFor(group: Group): Repo;
-  /** ALLOWED_USERS: members of the home group; the first one approves requests. */
+  /** ALLOWED_USERS: members of the home group; the first one sees the statistics. */
   owners: [Member, Member] | null;
   telegram: Telegram;
   notify: Notify;
@@ -56,7 +57,7 @@ function sessionOf(group: Group | null, userId: number): Session | null {
   return sessionFor([group.members[0], group.members[1]], userId);
 }
 
-export function accessOf(group: Group | null, userId: number): Access {
+function accessOf(group: Group | null, userId: number, owners: AccessDeps['owners']): Access {
   if (!group) return { status: 'none' };
   if (group.status !== 'approved') return { status: group.status };
   const session = sessionOf(group, userId);
@@ -69,6 +70,7 @@ export function accessOf(group: Group | null, userId: number): Access {
       stars: group.stars,
       limits: limitsOf(group),
       sections: group.sections,
+      admin: owners?.[0].id === userId,
     };
   return { status: 'invite', link: inviteLink(group.inviteCode ?? '') };
 }
@@ -87,32 +89,29 @@ export async function dispatch(
   }
 
   switch (action) {
-    case 'access':
-      return accessOf(group, user.id);
+    case 'access': {
+      // Usernames change; the names of the home group are set by hand.
+      const me = group?.members.find((m) => m.id === user.id);
+      const name = displayName(user);
+      if (group && !group.home && me && me.name !== name) {
+        await groups.rename(user.id, name);
+        me.name = name;
+      }
+      return accessOf(group, user.id, owners);
+    }
 
+    case 'adminStats':
+      if (owners?.[0].id !== user.id) throw new ApiError('FORBIDDEN', 'Нет доступа');
+      return groups.stats();
+
+    // Named so since the time when new lists had to be approved.
     case 'requestAccess': {
-      if (group) return accessOf(group, user.id);
-      if (!owners) throw new ApiError('NOT_CONFIGURED', 'Сервер не настроен: заполните ALLOWED_USERS');
+      if (group) return accessOf(group, user.id, owners);
       // An app opened before the choice existed sends nothing: everything is on.
       const sections = input.sections === undefined ? ALL_SECTIONS : parseSections(input.sections);
       if (!sections) throw new ApiError('VALIDATION', 'Выберите, что будете вести');
-      const name = displayName(user);
-      const groupId = await groups.request({ id: user.id, name }, sections);
-      if (groupId !== null) {
-        await telegram('sendMessage', {
-          chat_id: owners[0].id,
-          text: `🙋 Заявка на доступ\n${name}${user.username ? ` (@${user.username})` : ''}\nID: ${user.id}\nХочет вести: ${sectionsText(sections)}`,
-          reply_markup: {
-            inline_keyboard: [
-              [
-                { text: '✅ Одобрить', callback_data: `ok:${groupId}` },
-                { text: '❌ Отклонить', callback_data: `no:${groupId}` },
-              ],
-            ],
-          },
-        });
-      }
-      return accessOf(await groups.find(user.id), user.id);
+      await groups.create({ id: user.id, name: displayName(user) }, sections);
+      return accessOf(await groups.find(user.id), user.id, owners);
     }
 
     case 'setSections': {
@@ -120,7 +119,7 @@ export async function dispatch(
       const sections = parseSections(input.sections);
       if (!sections) throw new ApiError('VALIDATION', 'Оставьте хотя бы один раздел');
       await groups.setSections(group.id, sections);
-      return accessOf({ ...group, sections }, user.id);
+      return accessOf({ ...group, sections }, user.id, owners);
     }
 
     case 'leaveGroup': {

@@ -45,7 +45,7 @@ export function Stats({ section: asked }: { section: SectionKey }) {
   const sections = useSections();
   // The section may have been switched off in «О приложении» meanwhile.
   const section = sections.includes(asked) ? asked : sections[0];
-  const { games: allGames } = useStore();
+  const { games: allGames, access } = useStore();
   const text = SECTION_TEXT[section];
   const games = useMemo(() => itemsOf(allGames, section), [allGames, section]);
   const lastYear = useMemo(() => summaryYears(allGames)[0], [allGames]);
@@ -144,6 +144,15 @@ export function Stats({ section: asked }: { section: SectionKey }) {
       <button type="button" className="btn btn-secondary btn-block" onClick={() => push({ name: 'about' })}>
         О приложении
       </button>
+      {access?.admin && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-block admin-link"
+          onClick={() => push({ name: 'admin' })}
+        >
+          Админ-панель
+        </button>
+      )}
     </Screen>
   );
 }

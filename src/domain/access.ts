@@ -9,8 +9,8 @@ export interface Limits {
 
 /** How far the current person has got to a shared list. Same shape as in supabase/functions/api/access.ts. */
 export type Access =
-  | { status: 'none' | 'pending' | 'rejected' }
-  /** Approved, but the partner has not joined yet. */
+  | { status: 'none' | 'rejected' }
+  /** The list is created, but the partner has not joined yet. */
   | { status: 'invite'; link: string }
   | ReadyAccess;
 
@@ -25,6 +25,8 @@ export interface ReadyAccess {
   limits: Limits;
   /** Categories the couple keeps track of; never empty. */
   sections: Section[];
+  /** May open the panel with statistics. */
+  admin: boolean;
 }
 
 /** Same amounts as in supabase/functions/api/access.ts. */

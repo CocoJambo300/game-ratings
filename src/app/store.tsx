@@ -10,6 +10,7 @@ import {
 import type { Access, ReadyAccess } from '../domain/access';
 import type { DataProvider } from '../data/DataProvider';
 import { AccessDeniedError, errorMessage } from '../data/errors';
+import type { GroupStats } from '../domain/admin';
 import { EMPTY_FILTERS, type ListFilters, type SortKey } from '../domain/list';
 import type { Section } from '../domain/sections';
 import type { Game, GameInput, RatingInput, Reaction, Session, UploadedCover } from '../domain/types';
@@ -33,6 +34,7 @@ interface StoreValue {
   setSections(sections: Section[]): Promise<void>;
   leaveGroup(): Promise<void>;
   createSupportLink(stars: number): Promise<string>;
+  getAdminStats(): Promise<GroupStats[]>;
   games: Game[];
   reload(): void;
   createGame(input: GameInput, myRating: RatingInput | null): Promise<Game>;
@@ -124,7 +126,9 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
     setAllFilters((all) => ({ ...all, [section]: next }));
   }, []);
 
-  /** After a request or leaving: either a new waiting step or a fresh load. */
+  const getAdminStats = useCallback(() => provider.getAdminStats(), [provider]);
+
+  /** After creating a list or leaving one: either a new waiting step or a fresh load. */
   const applyAccess = useCallback((access: Access) => {
     if (access.status === 'ready') setAttempt((n) => n + 1);
     else setLoad({ status: 'waiting', access });
@@ -148,6 +152,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       },
       leaveGroup: () => provider.leaveGroup().then(applyAccess),
       createSupportLink: (stars) => provider.createSupportLink(stars),
+      getAdminStats,
       games,
       reload: () => setAttempt((n) => n + 1),
       createGame: (input, rating) => provider.createGame(input, rating).then(upsert),
@@ -163,7 +168,7 @@ export function StoreProvider({ provider, children }: { provider: DataProvider; 
       filters,
       setFilters,
     }),
-    [load, session, access, games, provider, applyAccess, upsert, sort, setSort, filters, setFilters],
+    [load, session, access, games, provider, applyAccess, getAdminStats, upsert, sort, setSort, filters, setFilters],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

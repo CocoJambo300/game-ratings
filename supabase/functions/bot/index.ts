@@ -1,5 +1,5 @@
-// Telegram webhook for @ratings_GE_bot: opens the app, approves requests,
-// accepts invitations and Stars payments (see logic.ts).
+// Telegram webhook for @ratings_GE_bot: opens the app, accepts
+// invitations and Stars payments (see logic.ts).
 //
 // Telegram signs each webhook call with the secret_token given to setWebhook
 // (header X-Telegram-Bot-Api-Secret-Token). CI sets it to sha256(bot token),

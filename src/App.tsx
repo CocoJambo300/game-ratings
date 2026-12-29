@@ -3,6 +3,7 @@ import { StoreProvider, useSections, useStore } from './app/store';
 import { ErrorView, Spinner } from './components/common';
 import type { DataProvider } from './data/DataProvider';
 import { About } from './screens/About';
+import { Admin } from './screens/Admin';
 import { GameDetails } from './screens/GameDetails';
 import { GameForm } from './screens/GameForm';
 import { GamesList } from './screens/GamesList';
@@ -27,6 +28,8 @@ function CurrentScreen() {
       return <YearReview year={route.year} />;
     case 'about':
       return <About />;
+    case 'admin':
+      return <Admin />;
     case 'game':
       return <GameDetails key={route.id} id={route.id} />;
     case 'form':

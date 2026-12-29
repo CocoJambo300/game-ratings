@@ -16,6 +16,7 @@ export type Route =
   | { name: 'pick'; section: Section }
   | { name: 'year'; year: number }
   | { name: 'about' }
+  | { name: 'admin' }
   | { name: 'game'; id: number }
   /** `section` decides what a new item is; an existing one keeps its own. */
   | { name: 'form'; id: number | null; section: Section };

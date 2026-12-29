@@ -1011,3 +1011,24 @@ input[type='date'].input {
   margin-left: auto;
   color: var(--accent);
 }
+
+.admin-link {
+  margin-top: 8px;
+}
+
+.admin-group {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--separator);
+}
+
+.admin-group:last-child {
+  border-bottom: 0;
+}
+
+.admin-group-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

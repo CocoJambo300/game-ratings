@@ -39,7 +39,7 @@ Telegram ── открывает ──> GitHub Pages (React-приложен�
    | `SUPABASE_ACCESS_TOKEN` | токен из шага 3 |
    | `SUPABASE_DB_PASSWORD` | пароль базы из шага 1 |
    | `TELEGRAM_BOT_TOKEN` | токен бота: @BotFather → `/mybots` → Ratings → *API Token* |
-   | `ALLOWED_USERS` | `id1:Имя1,id2:Имя2` — Telegram ID и имена вас двоих; первый одобряет заявки других пар |
+   | `ALLOWED_USERS` | `id1:Имя1,id2:Имя2` — Telegram ID и имена вас двоих; первому доступна админ-панель |
 
 5. **Переменная GitHub** (вкладка *Variables* там же): `SUPABASE_PROJECT_REF` = ref из шага 2.
 6. **Запустить деплой:** *Actions → Deploy → Run workflow* (или любой push в `main`).
@@ -62,7 +62,7 @@ npm run dev
 |---|---|
 | `?as=2` | войти вторым пользователем |
 | `?denied=1` | показать экран «Нет доступа» |
-| `?access=none` | экраны до открытия списка: `none`, `pending`, `rejected`, `invite` |
+| `?access=none` | экраны до открытия списка: `none`, `rejected`, `invite` |
 | `?reset=1` | вернуть демо-данные |
 
 ```powershell

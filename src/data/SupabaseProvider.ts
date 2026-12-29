@@ -1,4 +1,5 @@
 import type { Access } from '../domain/access';
+import type { GroupStats } from '../domain/admin';
 import type { Section } from '../domain/sections';
 import type { Game, GameInput, RatingInput, Reaction, UploadedCover } from '../domain/types';
 import { blobToBase64 } from './base64';
@@ -85,6 +86,10 @@ export class SupabaseProvider implements DataProvider {
 
   leaveGroup(): Promise<Access> {
     return this.call<Access>('leaveGroup');
+  }
+
+  getAdminStats(): Promise<GroupStats[]> {
+    return this.call<GroupStats[]>('adminStats');
   }
 
   async createSupportLink(stars: number): Promise<string> {

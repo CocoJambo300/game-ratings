@@ -1,6 +1,6 @@
 // What the bot answers. Pure of HTTP, so it is unit-tested with fakes.
 
-import { displayName, inviteLink, PLUS_LIMITS, PLUS_STARS, sectionsText, type Groups } from '../_shared/groups.ts';
+import { displayName, PLUS_LIMITS, PLUS_STARS, sectionsText, type Groups } from '../_shared/groups.ts';
 import { openAppMarkup, type Telegram } from '../_shared/telegram.ts';
 import type { Member } from '../api/members.ts';
 
@@ -8,7 +8,7 @@ export interface BotDeps {
   groups: Groups;
   telegram: Telegram;
   webAppUrl: string;
-  /** ALLOWED_USERS: the first one approves requests. */
+  /** ALLOWED_USERS: the first one gets questions and news about payments. */
   owners: [Member, Member] | null;
 }
 
@@ -54,7 +54,7 @@ async function handleMessage(message: Message, deps: BotDeps): Promise<void> {
   const chatId = message.chat.id;
   const send = (text: string, reply_markup?: unknown, to = chatId) =>
     telegram('sendMessage', { chat_id: to, text, ...(reply_markup !== undefined && { reply_markup }) });
-  const who = `${displayName(message.from ?? {})}${message.from?.username ? ` (@${message.from.username})` : ''}, ID ${chatId}`;
+  const who = `${displayName(message.from ?? {})}, ID ${chatId}`;
 
   const payment = message.successful_payment;
   if (payment) {
@@ -119,29 +119,6 @@ async function handleCallback(query: NonNullable<Update['callback_query']>, deps
         ...(reply_markup !== undefined && { reply_markup }),
       });
   };
-
-  if (kind === 'ok' || kind === 'no') {
-    if (!owners || query.from.id !== owners[0].id) {
-      await answer('Нет доступа');
-      return;
-    }
-    const group = await groups.decide(Number(value), kind === 'ok');
-    await answer();
-    const person = group?.members[0];
-    if (!group || !person) {
-      await edit(`${query.message?.text ?? 'Заявка'}\n\nУже не актуальна`);
-      return;
-    }
-    await edit(`${query.message?.text ?? 'Заявка'}\n\n${kind === 'ok' ? '✅ Одобрено' : '❌ Отклонено'}`);
-    await telegram('sendMessage', {
-      chat_id: person.id,
-      text:
-        kind === 'ok'
-          ? `✅ Заявка одобрена! Перешлите партнёру эту ссылку (она сработает один раз):\n${inviteLink(group.inviteCode ?? '')}`
-          : 'К сожалению, заявка отклонена.',
-    });
-    return;
-  }
 
   if (kind === 'join' && CODE_RE.test(value)) {
     const me = { id: query.from.id, name: displayName(query.from) };

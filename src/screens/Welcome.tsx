@@ -17,7 +17,7 @@ export function Welcome({ access }: { access: Waiting }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function request() {
+  async function create() {
     setBusy(true);
     setError(null);
     try {
@@ -43,32 +43,23 @@ export function Welcome({ access }: { access: Waiting }) {
           <div className="state-icon">🎮🎬</div>
           <p className="state-title">Общий список игр и кино на двоих</p>
           <p className="hint">
-            Добавляйте пройденное и просмотренное, ставьте оценки и сравнивайте. Новые списки открывает автор приложения:
-            отправьте заявку, ответ придёт от бота.
+            Добавляйте пройденное и просмотренное, ставьте оценки и сравнивайте. Создайте список и пригласите партнёра.
           </p>
           <p className="state-title">Что будете вести?</p>
           <SectionPicker value={sections} onChange={setSections} disabled={busy} />
           <p className="hint">Это можно поменять потом.</p>
-          <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={() => void request()}>
-            {busy ? 'Отправляем…' : 'Отправить заявку'}
+          <button type="button" className="btn btn-primary btn-block" disabled={busy} onClick={() => void create()}>
+            {busy ? 'Создаём…' : 'Создать список'}
           </button>
-          <p className="hint">Партнёр уже прислал ссылку? Откройте её, заявка не нужна.</p>
+          <p className="hint">Партнёр уже прислал ссылку? Откройте её, создавать список не нужно.</p>
           <FieldError message={error ?? undefined} />
           <Privacy />
-        </>
-      )}
-      {access.status === 'pending' && (
-        <>
-          <div className="state-icon">⏳</div>
-          <p className="state-title">Заявка отправлена</p>
-          <p className="hint">Когда автор её рассмотрит, бот пришлёт сообщение.</p>
-          {check}
         </>
       )}
       {access.status === 'rejected' && (
         <>
           <div className="state-icon">🔒</div>
-          <p className="state-title">Заявка отклонена</p>
+          <p className="state-title">Список закрыт</p>
           <p className="hint">Присоединиться к чужому списку по ссылке от партнёра всё ещё можно.</p>
         </>
       )}

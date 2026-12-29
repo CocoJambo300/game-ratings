@@ -87,18 +87,17 @@ class FakeGroups implements Groups {
   async setSections(id: number, sections: string[]) {
     this.groups.find((g) => g.id === id)!.sections = sections;
   }
-  async request(user: Member, sections: string[]) {
+  async create(user: Member, sections: string[]) {
     if (await this.find(user.id)) return null;
     const id = this.next++;
-    this.groups.push({ id, status: 'pending', home: false, inviteCode: null, members: [user], stars: 0, sections });
+    this.groups.push({ id, status: 'approved', home: false, inviteCode: String(id).padStart(32, 'a'), members: [user], stars: 0, sections });
     return id;
   }
-  async decide(id: number, approve: boolean) {
-    const g = this.groups.find((x) => x.id === id && x.status === 'pending');
-    if (!g) return null;
-    g.status = approve ? 'approved' : 'rejected';
-    g.inviteCode = approve ? String(id).padStart(32, 'a') : null;
-    return structuredClone(g);
+  async rename(id: number, name: string) {
+    this.groups.flatMap((g) => g.members).find((m) => m.id === id)!.name = name;
+  }
+  async stats() {
+    return [];
   }
   async findByInvite(code: string) {
     return structuredClone(this.groups.find((g) => g.inviteCode === code) ?? null);
@@ -149,7 +148,7 @@ const telegram = async (method: string, body: Row) => {
   sent.push({ method, body });
   return method === 'createInvoiceLink' ? 'https://t.me/$invoice' : {};
 };
-const api = (userId: number, action: string, input: Row = {}) => {
+const api = (userId: number, action: string, input: Row = {}, username?: string) => {
   const deps: AccessDeps = {
     groups,
     repoFor: (g) => createSupabaseRepo(db as never, g, limitsOf(g)),
@@ -158,7 +157,7 @@ const api = (userId: number, action: string, input: Row = {}) => {
     notify: (chat_id, text) => void sent.push({ method: 'notify', body: { chat_id, text } }),
     removeCovers: async (id) => void removed.push(id),
   };
-  return dispatch(action, input, { id: userId, first_name: `Имя${userId}` }, deps) as Promise<any>;
+  return dispatch(action, input, { id: userId, first_name: `Имя${userId}`, username }, deps) as Promise<any>;
 };
 const bot = (update: Update) => handleUpdate(update, { groups, telegram, webAppUrl: 'https://app.test', owners: OWNERS });
 const say = (id: number, text: string) =>
@@ -166,11 +165,9 @@ const say = (id: number, text: string) =>
 const press = (id: number, data: string) =>
   bot({ callback_query: { id: 'q', from: { id, first_name: `Имя${id}` }, data, message: { message_id: 7, chat: { id, type: 'private' }, text: 'Заявка' } } });
 
-/** Request → approval → invitation → partner joins. */
+/** New list → invitation → partner joins. */
 async function makeCouple(a: number, b: number): Promise<void> {
   await api(a, 'requestAccess');
-  const ask = sent.filter((s) => s.body.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data?.startsWith('ok:')).pop()!;
-  await press(1, ask.body.reply_markup.inline_keyboard[0][0].callback_data);
   const { link } = await api(a, 'access');
   const code = link.split('start=')[1];
   await say(b, `/start ${code}`);
@@ -193,23 +190,20 @@ describe('access', () => {
       stars: 0,
       limits: { games: 1000, covers: 500 },
       sections: ['games', 'cinema'],
+      admin: false,
       session: { me: OWNERS[1], partner: OWNERS[0] },
     });
     await expect(api(2, 'leaveGroup')).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
-  it('request → approval → invitation → shared list', async () => {
+  it('new list → invitation → shared list, without anybody’s approval', async () => {
     expect(await api(10, 'access')).toEqual({ status: 'none' });
-    expect(await api(10, 'requestAccess')).toEqual({ status: 'pending' });
-    expect(sent[0].body).toMatchObject({ chat_id: 1, text: expect.stringContaining('Имя10') });
-    // Asking again does not bother the owner twice.
-    await api(10, 'requestAccess');
-    expect(sent).toHaveLength(1);
-
-    await press(1, 'ok:2');
-    const access = await api(10, 'access');
+    const access = await api(10, 'requestAccess');
     expect(access.status).toBe('invite');
-    expect(sent.some((s) => s.body.chat_id === 10 && s.body.text?.includes(access.link))).toBe(true);
+    // A second tap does not create another list.
+    expect(await api(10, 'requestAccess')).toEqual(access);
+    expect(groups.groups).toHaveLength(2);
+    expect(sent).toEqual([]);
 
     const code = access.link.split('start=')[1];
     await say(11, `/start ${code}`);
@@ -226,7 +220,6 @@ describe('access', () => {
     await expect(api(10, 'requestAccess', { sections: [] })).rejects.toMatchObject({ code: 'VALIDATION' });
     await expect(api(10, 'requestAccess', { sections: ['books'] })).rejects.toMatchObject({ code: 'VALIDATION' });
     await api(10, 'requestAccess', { sections: ['cinema'] });
-    expect(sent[0].body.text).toContain('Хочет вести: Кино');
     await makeCouple(10, 11);
     expect(sent.some((s) => s.body.chat_id === 11 && s.body.text?.includes('с оценками: кино.'))).toBe(true);
     expect(await api(11, 'access')).toMatchObject({ sections: ['cinema'] });
@@ -237,13 +230,23 @@ describe('access', () => {
     await expect(api(12, 'setSections', { sections: ['games'] })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
-  it('only the owner can approve', async () => {
-    await api(10, 'requestAccess');
-    await press(10, 'ok:2');
-    await press(2, 'ok:2');
-    expect(await api(10, 'access')).toEqual({ status: 'pending' });
-    await press(1, 'no:2');
-    expect(await api(10, 'access')).toEqual({ status: 'rejected' });
+  it('calls people by username, follows its changes and keeps the names of the original couple', async () => {
+    await makeCouple(10, 11);
+    expect((await api(11, 'access')).session.partner.name).toBe('Имя10'); // no username
+    await api(10, 'access', {}, 'oleg');
+    expect((await api(11, 'access')).session.partner.name).toBe('@oleg');
+    expect((await api(10, 'access', {}, 'oleg_new')).session.me.name).toBe('@oleg_new');
+
+    await api(1, 'access', {}, 'someone');
+    expect((await api(2, 'access', {}, 'other')).session).toEqual({ me: OWNERS[1], partner: OWNERS[0] });
+  });
+
+  it('shows the statistics only to the owner of the app', async () => {
+    expect(await api(1, 'adminStats')).toEqual([]);
+    expect(await api(1, 'access')).toMatchObject({ admin: true });
+    await makeCouple(10, 11);
+    for (const id of [2, 10, 11, 99]) await expect(api(id, 'adminStats')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await api(10, 'access')).toMatchObject({ admin: false });
   });
 
   it('closes every list action until the couple is complete', async () => {
@@ -253,8 +256,6 @@ describe('access', () => {
     };
     await allClosed();
     await api(10, 'requestAccess');
-    await allClosed();
-    await press(1, 'ok:2');
     await allClosed();
   });
 });

@@ -1,4 +1,5 @@
 import { FREE_LIMITS, type Access } from '../domain/access';
+import type { GroupStats } from '../domain/admin';
 import type { Section } from '../domain/sections';
 import type {
   Game,
@@ -172,7 +173,7 @@ export class MockProvider implements DataProvider {
 
   async getAccess(): Promise<Access> {
     if (this.access === 'ready')
-      return { status: 'ready', session: await this.session(), canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections };
+      return { status: 'ready', session: await this.session(), canLeave: true, plus: false, stars: 100, limits: FREE_LIMITS, sections: this.sections, admin: this.meId === 1 };
     await this.tick();
     if (this.access === 'invite')
       return { status: 'invite', link: `https://t.me/ratings_GE_bot?start=${'0'.repeat(32)}` };
@@ -186,13 +187,24 @@ export class MockProvider implements DataProvider {
 
   requestAccess(sections: Section[]): Promise<Access> {
     this.sections = sections;
-    this.access = 'pending';
+    this.access = 'invite';
     return this.getAccess();
   }
 
   leaveGroup(): Promise<Access> {
     this.access = 'none';
     return this.getAccess();
+  }
+
+  async getAdminStats(): Promise<GroupStats[]> {
+    await this.tick();
+    const createdAt = '2026-12-29T09:00:00Z';
+    const rest = { createdAt, home: false, stars: 0, lastActivity: createdAt };
+    return [
+      { ...rest, id: 3, members: ['@marina'], games: 0, cinema: 0, covers: 0, lastActivity: null },
+      { ...rest, id: 2, members: ['@oleg', '@ira'], games: 34, cinema: 12, covers: 20, stars: 250 },
+      { ...rest, id: 1, home: true, members: MOCK_MEMBERS.map((m) => m.name), games: 10, cinema: 4, covers: 0 },
+    ];
   }
 
   createSupportLink(): Promise<string> {
